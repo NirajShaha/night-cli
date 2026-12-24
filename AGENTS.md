@@ -23,6 +23,8 @@ Workspace root: `C:\Users\niraj\projects` (shared roadmap in `..\plan\00-master-
 | `bun run typecheck` | `tsc --noEmit` for shared, server, cli (TypeScript 7). |
 | `bun run test` | `bun test` (currently `packages/shared/src/models.test.ts`; real tests come in Session 2). |
 | `bun run build` | `build:cli` + `build:server` (bundles into `dist/`, ignored by git). |
+| `docker build -f packages/server/Dockerfile -t nightcli-api:local .` | Build the API image from the repo root. |
+| `docker compose up --build` | Postgres 17 (host `127.0.0.1:5433`) + API image (host `127.0.0.1:3000`; set `HOST_PORT=3001` if 3000 is busy). `docker compose down` stops it; DB data stays in the `pgdata` volume. |
 
 ## Env (names only — values live in local `.env`, never committed)
 
@@ -52,5 +54,5 @@ Validated at boot by `src/env.ts` (parsed once in `src/config.ts`); missing/inva
 
 - `main` is at the Session 3b + Session 1 squash merge (`4bf2185`, PR #12): free Gemini + Groq models (`gemini-3.5-flash-lite` default) and baseline CI (`ci.yml`, `typecheck`/`test`/`build`, 4 smoke tests).
 - `main` is protected: PR required (0 approvals — solo repo), `ci` check required and must be up to date, linear history, no force push/delete, enforced for admins. **Never push to `main` directly.**
-- Remaining for the public demo: Sessions 4–15. Session 3 done: zod env validation (`env.ts`/`config.ts`), `/healthz` + `/readyz`, secureHeaders, CORS from env, request id, JSON request logs, 1 MB body limit, `PORT` from env. **54 tests**.
-- Next session: **Session 4 — Docker** (multi-stage `packages/server/Dockerfile` with non-root user + prisma generate, `.dockerignore`, root `docker-compose.yml` with `postgres` + `server`, healthcheck).
+- Remaining for the public demo: Sessions 5–15. Session 4 done: `packages/server/Dockerfile` (multi-stage, non-root, healthcheck), `.dockerignore`, `docker-compose.yml` (Postgres 17 + server). Container DB has **no tables yet** (no migrations until Session 5).
+- Next session: **Session 5 — Neon + first Prisma migration** (create Neon project/branches; `prisma migrate dev --name init` locally; `prisma migrate deploy` to Neon; update compose flow if needed).
