@@ -6,10 +6,11 @@ import { db } from "@nightcli/database/client";
 
 import type { AuthenticatedEnv } from "../middleware/require-auth";
 import { requireCreditsBalance } from "../middleware/require-credits-balance";
+import { sessionsCreateRateLimit } from "../middleware/rate-limit";
 
 
 const createSessionSchema = z.object({
-  title: z.string(),
+  title: z.string().trim().min(1).max(200),
 });
 
 const createSessionValidator = zValidator(
@@ -58,7 +59,7 @@ const app = new Hono<AuthenticatedEnv>()
 
     return c.json(session);
   })
-  .post("/", requireCreditsBalance, createSessionValidator, async (c) => {
+  .post("/", sessionsCreateRateLimit, requireCreditsBalance, createSessionValidator, async (c) => {
     // MOCK: Uncomment to simulate slow session loading
     // await new Promise((r) => setTimeout(r, 5000))
 

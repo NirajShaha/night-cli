@@ -1,4 +1,9 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  LIMITS,
+  resetRateLimits,
+  resetWindowRateLimits,
+} from "./middleware/rate-limit";
 
 // Env is validated when the app loads; give tests a complete, fake environment.
 process.env.DATABASE_URL = "postgresql://test:test@localhost:5432/nightcli_test";
@@ -99,18 +104,18 @@ mock.module("./lib/polar", () => ({
   ingestAiUsage: async () => {},
 }));
 
-// Stand-in for Clerk: two fake bearer tokens map to two users, everything else
-// is unauthenticated.
+// Stand-in for Clerk: `Bearer user_<n>-token` maps to `user_<n>`; everything
+// else is unauthenticated.
 mock.module("./lib/auth", () => ({
   authenticateOAuthRequest: async (request: Request) => {
     const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-    if (token === "user_1-token") return { userId: "user_1" };
-    if (token === "user_2-token") return { userId: "user_2" };
+    const match = token?.match(/^(user_\w+)-token$/);
+    if (match) return { userId: match[1] };
     return null;
   },
 }));
 
-const { app } = await import("./index");
+const { app, readinessProbe } = await import("./index");
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -163,6 +168,8 @@ beforeEach(() => {
   polarState.failBalanceCheck = false;
   polarState.checkoutCalls = [];
   polarState.portalCalls = [];
+  resetRateLimits();
+  readinessProbe.reset();
 });
 
 // ---------------------------------------------------------------------------
@@ -550,5 +557,250 @@ describe("request body limit", () => {
     expect(res.status).toBe(413);
     expect(await res.json()).toEqual({ error: "Request body is too large" });
     expect(sessions).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Readiness cache (security hardening)
+// ---------------------------------------------------------------------------
+
+describe("readiness caching", () => {
+  test("serves the cached /readyz result within the 10 s TTL", async () => {
+    dbState.failQuery = true;
+    const originalError = console.error;
+    console.error = () => {};
+
+    try {
+      const first = await makeRequest("/readyz");
+      expect(first.status).toBe(503);
+
+      // The database recovers, but the cached failure is still served...
+      dbState.failQuery = false;
+      const second = await makeRequest("/readyz");
+      expect(second.status).toBe(503);
+
+      // ...until the cache is cleared (in production: 10 s later).
+      readinessProbe.reset();
+      const third = await makeRequest("/readyz");
+      expect(third.status).toBe(200);
+    } finally {
+      console.error = originalError;
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Rate limits & daily budgets (security hardening)
+// ---------------------------------------------------------------------------
+
+describe("rate limits and daily budgets", () => {
+  test("POST /chat allows 20 requests/min per user, then 429 with Retry-After", async () => {
+    polarState.balance = 0; // 402 responses count; no AI call is made
+
+    for (let i = 0; i < LIMITS.chatPerMinute; i++) {
+      const res = await makeRequest("/chat", { method: "POST", token: "user_1-token", body: {} });
+      expect(res.status).toBe(402);
+    }
+
+    const blocked = await makeRequest("/chat", {
+      method: "POST",
+      token: "user_1-token",
+      body: {},
+    });
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("retry-after")).toBeTruthy();
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await blocked.json()).toEqual({
+      error: "Too many requests. Please try again shortly.",
+    });
+
+    // A different user has a separate bucket.
+    const otherUser = await makeRequest("/chat", {
+      method: "POST",
+      token: "user_2-token",
+      body: {},
+    });
+    expect(otherUser.status).toBe(402);
+  });
+
+  test("POST /chat hits the per-user daily cap", async () => {
+    polarState.balance = 0;
+    const originalLog = console.log;
+    console.log = () => {};
+
+    try {
+      for (let sent = 0; sent < LIMITS.chatDailyPerUser; sent++) {
+        if (sent > 0 && sent % LIMITS.chatPerMinute === 0) resetWindowRateLimits();
+        const res = await makeRequest("/chat", {
+          method: "POST",
+          token: "user_1-token",
+          body: {},
+        });
+        expect(res.status).toBe(402);
+      }
+
+      resetWindowRateLimits();
+      const blocked = await makeRequest("/chat", {
+        method: "POST",
+        token: "user_1-token",
+        body: {},
+      });
+      expect(blocked.status).toBe(429);
+      expect(blocked.headers.get("retry-after")).toBeTruthy();
+      expect(await blocked.json()).toEqual({
+        error: "Daily chat limit reached. Please try again tomorrow (UTC).",
+      });
+    } finally {
+      console.log = originalLog;
+    }
+  });
+
+  test("POST /chat hits the shared global daily cap across users", async () => {
+    polarState.balance = 0;
+    const originalLog = console.log;
+    console.log = () => {};
+
+    try {
+      let sent = 0;
+      for (let user = 1; sent < LIMITS.chatDailyGlobal; user++) {
+        for (let i = 0; i < LIMITS.chatDailyPerUser && sent < LIMITS.chatDailyGlobal; i++) {
+          if (sent > 0 && sent % LIMITS.chatPerMinute === 0) resetWindowRateLimits();
+          const res = await makeRequest("/chat", {
+            method: "POST",
+            token: `user_${user}-token`,
+            body: {},
+          });
+          expect(res.status).toBe(402);
+          sent++;
+        }
+        resetWindowRateLimits();
+      }
+
+      const blocked = await makeRequest("/chat", {
+        method: "POST",
+        token: "user_999-token",
+        body: {},
+      });
+      expect(blocked.status).toBe(429);
+      expect(blocked.headers.get("retry-after")).toBeTruthy();
+      expect(await blocked.json()).toEqual({
+        error: "The demo has reached its daily chat limit. Please try again tomorrow (UTC).",
+      });
+    } finally {
+      console.log = originalLog;
+    }
+  });
+
+  test("POST /sessions allows 20 creations/min per user, then 429", async () => {
+    polarState.balance = 0; // 402 before validation; no session gets created
+
+    for (let i = 0; i < LIMITS.sessionsCreatePerMinute; i++) {
+      const res = await makeRequest("/sessions", {
+        method: "POST",
+        token: "user_1-token",
+        body: { title: "x" },
+      });
+      expect(res.status).toBe(402);
+    }
+
+    const blocked = await makeRequest("/sessions", {
+      method: "POST",
+      token: "user_1-token",
+      body: { title: "x" },
+    });
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("retry-after")).toBeTruthy();
+  });
+
+  test("POST /billing/checkout allows 3 attempts/hour per user, then 429", async () => {
+    for (let i = 0; i < LIMITS.checkoutPerHour; i++) {
+      const res = await makeRequest("/billing/checkout", {
+        method: "POST",
+        token: "user_1-token",
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ url: polarState.checkoutUrl });
+    }
+
+    const blocked = await makeRequest("/billing/checkout", {
+      method: "POST",
+      token: "user_1-token",
+    });
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("retry-after")).toBeTruthy();
+    expect(await blocked.json()).toEqual({
+      error: "Too many checkout attempts. Please try again later.",
+    });
+    expect(polarState.checkoutCalls).toHaveLength(LIMITS.checkoutPerHour);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Input caps (security hardening)
+// ---------------------------------------------------------------------------
+
+describe("input caps", () => {
+  test("POST /sessions rejects titles longer than 200 chars or blank", async () => {
+    polarState.balance = 100;
+
+    const tooLong = await makeRequest("/sessions", {
+      method: "POST",
+      token: "user_1-token",
+      body: { title: "a".repeat(201) },
+    });
+    expect(tooLong.status).toBe(400);
+    expect(await tooLong.json()).toEqual({ error: "Invalid request body" });
+
+    const blank = await makeRequest("/sessions", {
+      method: "POST",
+      token: "user_1-token",
+      body: { title: "   " },
+    });
+    expect(blank.status).toBe(400);
+
+    const atLimit = await makeRequest("/sessions", {
+      method: "POST",
+      token: "user_1-token",
+      body: { title: "a".repeat(200) },
+    });
+    expect(atLimit.status).toBe(201);
+  });
+
+  test("POST /chat rejects oversized message payloads", async () => {
+    polarState.balance = 100;
+
+    const res = await makeRequest("/chat", {
+      method: "POST",
+      token: "user_1-token",
+      body: {
+        id: "s_any",
+        messages: [
+          { id: "m1", role: "user", parts: [{ type: "text", text: "x".repeat(200_001) }] },
+        ],
+        mode: "BUILD",
+        model: "gemini-3.5-flash-lite",
+      },
+    });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Invalid request body" });
+  });
+
+  test("POST /chat rejects more than 100 messages", async () => {
+    polarState.balance = 100;
+    const messages = Array.from({ length: 101 }, (_, index) => ({
+      id: `m${index}`,
+      role: "user",
+      parts: [],
+    }));
+
+    const res = await makeRequest("/chat", {
+      method: "POST",
+      token: "user_1-token",
+      body: { id: "s_any", messages, mode: "BUILD", model: "gemini-3.5-flash-lite" },
+    });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Invalid request body" });
   });
 });
