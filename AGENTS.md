@@ -43,5 +43,5 @@ CI uses a dummy `DATABASE_URL` only so `prisma generate` can load `prisma.config
 
 - `main` is at the Session 3b + Session 1 squash merge (`4bf2185`, PR #12): free Gemini + Groq models (`gemini-3.5-flash-lite` default) and baseline CI (`ci.yml`, `typecheck`/`test`/`build`, 4 smoke tests).
 - `main` is protected: PR required (0 approvals — solo repo), `ci` check required and must be up to date, linear history, no force push/delete, enforced for admins. **Never push to `main` directly.**
-- Remaining for the public demo: Sessions 2–15 (tests, hardening, Docker, Neon, Render, npm CLI, web, CD, observability, k8s, AWS lab, publish).
-- Next session: **Session 2 — real tests** (credits math, sessions/billing handlers via `app.request()`, auth mocking).
+- Remaining for the public demo: Sessions 3–15 for the public demo (Session 3b done early). Session 2 done: 33 tests (`credits.test.ts`, `app.test.ts`, `models.test.ts`), fakes for DB/Polar/Clerk via `mock.module` before `await import("./index")`.
+- Next session: **Session 3 — hardening** (zod env validation at boot, `/healthz` + `/readyz`, CORS from env, request-id, JSON logs, body size limit).
