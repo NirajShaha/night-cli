@@ -1,5 +1,16 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+// Env is validated when the app loads; give tests a complete, fake environment.
+process.env.DATABASE_URL = "postgresql://test:test@localhost:5432/nightcli_test";
+process.env.CLERK_SECRET_KEY = "sk_test_dummy";
+process.env.CLERK_PUBLISHABLE_KEY = "pk_test_dummy";
+process.env.POLAR_ACCESS_TOKEN = "polar_oat_dummy";
+process.env.POLAR_PRODUCT_ID = "prod_dummy";
+process.env.POLAR_CREDITS_METER_ID = "meter_dummy";
+process.env.POLAR_SERVER = "sandbox";
+process.env.PORT = "3000";
+process.env.CORS_ORIGIN = "https://dashboard.test, https://preview.test";
+
 // ---------------------------------------------------------------------------
 // Fakes. They must be registered BEFORE importing the app, because routes
 // import these modules at load time.
@@ -16,8 +27,13 @@ type FakeSession = {
 
 let sessions: FakeSession[] = [];
 let idCounter = 0;
+const dbState = { failQuery: false };
 
 const fakeDb = {
+  $queryRaw: async () => {
+    if (dbState.failQuery) throw new Error("database is down");
+    return [{ "?column?": 1 }];
+  },
   session: {
     findMany: async (args: any) => {
       const rows = sessions
@@ -142,6 +158,7 @@ function addSession(row: {
 beforeEach(() => {
   sessions = [];
   idCounter = 0;
+  dbState.failQuery = false;
   polarState.balance = 0;
   polarState.failBalanceCheck = false;
   polarState.checkoutCalls = [];
@@ -374,5 +391,164 @@ describe("billing routes", () => {
     const res = await makeRequest("/billing/success");
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("Done. You can close this tab and return to Nightcli.");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Health endpoints (Session 3)
+// ---------------------------------------------------------------------------
+
+describe("health endpoints", () => {
+  test("GET /healthz returns ok without auth", async () => {
+    const res = await makeRequest("/healthz");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "ok" });
+  });
+
+  test("GET /readyz returns ok when the database answers", async () => {
+    const res = await makeRequest("/readyz");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "ok", checks: { database: "ok" } });
+  });
+
+  test("GET /readyz returns 503 when the database fails", async () => {
+    dbState.failQuery = true;
+
+    const originalError = console.error;
+    console.error = () => {};
+    try {
+      const res = await makeRequest("/readyz");
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ status: "error", checks: { database: "error" } });
+    } finally {
+      console.error = originalError;
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Request id, security headers, JSON logging (Session 3)
+// ---------------------------------------------------------------------------
+
+describe("request id, security headers and logging", () => {
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+  test("adds a generated X-Request-Id and security headers", async () => {
+    const res = await makeRequest("/healthz");
+    expect(res.headers.get("x-request-id")).toMatch(uuidPattern);
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  test("echoes a valid incoming X-Request-Id", async () => {
+    const res = await app.request("/healthz", {
+      headers: { "x-request-id": "cli-request-12345" },
+    });
+    expect(res.headers.get("x-request-id")).toBe("cli-request-12345");
+  });
+
+  test("replaces an unsafe incoming X-Request-Id", async () => {
+    const res = await app.request("/healthz", {
+      headers: { "x-request-id": "bad id with spaces" },
+    });
+    const id = res.headers.get("x-request-id");
+    expect(id).not.toBe("bad id with spaces");
+    expect(id).toMatch(uuidPattern);
+  });
+
+  test("401 responses also carry X-Request-Id", async () => {
+    const res = await makeRequest("/sessions");
+    expect(res.status).toBe(401);
+    expect(res.headers.get("x-request-id")).toBeTruthy();
+  });
+
+  test("logs one JSON line per request", async () => {
+    const originalLog = console.log;
+    const lines: string[] = [];
+    console.log = (...args: unknown[]) => {
+      lines.push(args.map(String).join(" "));
+    };
+
+    try {
+      const res = await app.request("/healthz", {
+        headers: { "x-request-id": "log-test-12345" },
+      });
+      expect(res.status).toBe(200);
+    } finally {
+      console.log = originalLog;
+    }
+
+    const parsed = lines
+      .map((line) => {
+        try {
+          return JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          return null;
+        }
+      })
+      .filter((entry): entry is Record<string, unknown> => entry !== null);
+
+    const requestLog = parsed.find(
+      (entry) => entry.msg === "request" && entry.requestId === "log-test-12345",
+    );
+    expect(requestLog).toBeDefined();
+    expect(requestLog!.method).toBe("GET");
+    expect(requestLog!.path).toBe("/healthz");
+    expect(requestLog!.status).toBe(200);
+    expect(typeof requestLog!.durationMs).toBe("number");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CORS (Session 3): only configured browser origins are allowed
+// ---------------------------------------------------------------------------
+
+describe("CORS", () => {
+  test("allows a configured origin", async () => {
+    const res = await app.request("/healthz", {
+      headers: { Origin: "https://dashboard.test" },
+    });
+    expect(res.headers.get("access-control-allow-origin")).toBe("https://dashboard.test");
+  });
+
+  test("does not allow an unknown origin", async () => {
+    const res = await app.request("/healthz", {
+      headers: { Origin: "https://evil.test" },
+    });
+    expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  test("answers preflight requests for a configured origin", async () => {
+    const res = await app.request("/sessions", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://preview.test",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "authorization,content-type",
+      },
+    });
+    expect(res.status).toBe(204);
+    expect(res.headers.get("access-control-allow-origin")).toBe("https://preview.test");
+    expect(res.headers.get("access-control-allow-methods")).toContain("POST");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Request body limit (Session 3)
+// ---------------------------------------------------------------------------
+
+describe("request body limit", () => {
+  test("rejects a JSON body larger than 1 MB with 413", async () => {
+    polarState.balance = 100;
+    const hugeTitle = "a".repeat(1024 * 1024 + 100);
+
+    const res = await makeRequest("/sessions", {
+      method: "POST",
+      token: "user_1-token",
+      body: { title: hugeTitle },
+    });
+
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: "Request body is too large" });
+    expect(sessions).toHaveLength(0);
   });
 });

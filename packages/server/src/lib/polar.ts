@@ -1,38 +1,22 @@
 import { Polar } from "@polar-sh/sdk";
+import { env } from "../config";
 
 type PolarServer = "sandbox" | "production";
 
-function getRequiredEnv(name: string) {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`${name} environment variable is required`);
-  }
-  return value;
-}
-
 export function getPolarAccessToken() {
-  return getRequiredEnv("POLAR_ACCESS_TOKEN");
+  return env.POLAR_ACCESS_TOKEN;
 }
 
 export function getPolarProductId() {
-  return getRequiredEnv("POLAR_PRODUCT_ID");
+  return env.POLAR_PRODUCT_ID;
 }
 
 export function getPolarCreditsMeterId() {
-  return getRequiredEnv("POLAR_CREDITS_METER_ID");
+  return env.POLAR_CREDITS_METER_ID;
 }
 
 export function getPolarServer(): PolarServer {
-  const server = process.env.POLAR_SERVER;
-  if (!server) {
-    return "sandbox";
-  }
-
-  if (server !== "sandbox" && server !== "production") {
-    throw new Error("POLAR_SERVER must be either 'sandbox' or 'production'");
-  }
-
-  return server;
+  return env.POLAR_SERVER;
 }
 
 const polar = new Polar({

@@ -26,9 +26,18 @@ Workspace root: `C:\Users\niraj\projects` (shared roadmap in `..\plan\00-master-
 
 ## Env (names only — values live in local `.env`, never committed)
 
-Server needs: `DATABASE_URL`, `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `POLAR_ACCESS_TOKEN`, `POLAR_PRODUCT_ID`, `POLAR_CREDITS_METER_ID`, `POLAR_SERVER` (`sandbox`), `OPENAI_API_KEY` (local models), `GEMINI_API_KEY`, `GROQ_API_KEY` (falls back to legacy `GROQ_GEMINI_KEY`).
-CLI needs: `API_URL`, `CLERK_FRONTEND_API`, `CLERK_OAUTH_CLIENT_ID`.
-CI uses a dummy `DATABASE_URL` only so `prisma generate` can load `prisma.config.ts`.
+Validated at boot by `src/env.ts` (parsed once in `src/config.ts`); missing/invalid values fail fast with a list.
+- Required: `DATABASE_URL` (Postgres URL), `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `POLAR_ACCESS_TOKEN`, `POLAR_PRODUCT_ID`, `POLAR_CREDITS_METER_ID`.
+- Defaults: `PORT` (3000), `POLAR_SERVER` (`sandbox`).
+- Optional: `CORS_ORIGIN` (comma-separated browser origins), AI keys `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `GROQ_API_KEY` (falls back to legacy `GROQ_GEMINI_KEY`).
+- CLI needs: `API_URL`, `CLERK_FRONTEND_API`, `CLERK_OAUTH_CLIENT_ID`.
+- CI uses a dummy `DATABASE_URL` only so `prisma generate` can load `prisma.config.ts`; `app.test.ts` sets its own fake env before importing the app.
+
+## Endpoints (public)
+
+- `GET /healthz` — liveness: `200 { status: "ok" }`, no dependencies.
+- `GET /readyz` — readiness: `SELECT 1`; `200` ok or `503 { status: "error", checks: { database: "error" } }`.
+- Everything else: `/auth/*`, `/billing/*`, `/sessions/*`, `/chat/*`. Middleware order: request id → JSON request log → secureHeaders → 1 MB body limit → CORS (only if `CORS_ORIGIN` set). Every response has `X-Request-Id`.
 
 ## Rules
 
@@ -43,5 +52,5 @@ CI uses a dummy `DATABASE_URL` only so `prisma generate` can load `prisma.config
 
 - `main` is at the Session 3b + Session 1 squash merge (`4bf2185`, PR #12): free Gemini + Groq models (`gemini-3.5-flash-lite` default) and baseline CI (`ci.yml`, `typecheck`/`test`/`build`, 4 smoke tests).
 - `main` is protected: PR required (0 approvals — solo repo), `ci` check required and must be up to date, linear history, no force push/delete, enforced for admins. **Never push to `main` directly.**
-- Remaining for the public demo: Sessions 3–15 for the public demo (Session 3b done early). Session 2 done: 33 tests (`credits.test.ts`, `app.test.ts`, `models.test.ts`), fakes for DB/Polar/Clerk via `mock.module` before `await import("./index")`.
-- Next session: **Session 3 — hardening** (zod env validation at boot, `/healthz` + `/readyz`, CORS from env, request-id, JSON logs, body size limit).
+- Remaining for the public demo: Sessions 4–15. Session 3 done: zod env validation (`env.ts`/`config.ts`), `/healthz` + `/readyz`, secureHeaders, CORS from env, request id, JSON request logs, 1 MB body limit, `PORT` from env. **54 tests**.
+- Next session: **Session 4 — Docker** (multi-stage `packages/server/Dockerfile` with non-root user + prisma generate, `.dockerignore`, root `docker-compose.yml` with `postgres` + `server`, healthcheck).

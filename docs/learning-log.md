@@ -2,6 +2,31 @@
 
 Newest entries on top. 5–10 lines each: what I built, why, what broke, one revision question.
 
+## 24 Dec 2026 — Session 3: hardening (env, health, CORS, request id, JSON logs, body limit)
+
+**Built**
+- `src/env.ts` — **zod** schema + `parseEnv()` that lists every problem at once; also `parseCorsOrigins()`. `src/config.ts` parses `process.env` once on import, so the server fails at boot with a clear message. `lib/auth.ts`, `lib/polar.ts`, `lib/models.ts` now read this one validated `env` object instead of raw `process.env` + ad-hoc throws.
+  - Required: `DATABASE_URL` (must start with `postgres://` or `postgresql://`), `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `POLAR_ACCESS_TOKEN`, `POLAR_PRODUCT_ID`, `POLAR_CREDITS_METER_ID`.
+  - Defaults: `PORT` (coerced number 1–65535, default 3000), `POLAR_SERVER` (`sandbox` | `production`, default `sandbox`).
+  - Optional: AI keys, `CORS_ORIGIN` (comma-separated browser origins).
+- `src/index.ts` — `app = new Hono<AppEnv>()`; middleware order: **request id → request logger → secureHeaders → 1 MB body limit → CORS (only when `CORS_ORIGIN` set) → routes**; health endpoints; structured error logs; default export now uses `env.PORT` (fixes Render's PORT requirement).
+- `GET /healthz` → `200 { status: "ok" }` (no dependencies). `GET /readyz` → runs `SELECT 1` through Prisma; `200 { status: "ok", checks: { database: "ok" } }` or `503 { status: "error", checks: { database: "error" } }` (details go to the error log, not the response).
+- Request id: accepts an incoming `X-Request-Id` only if it matches `^[A-Za-z0-9._:-]{8,128}$`, otherwise generates a UUID; always returned in the response header and attached to the request log.
+- JSON logs (`src/lib/logger.ts`): one line per request with `requestId, method, path, status, durationMs` (+ `userId` when logged in); `chat.ts` Polar failure log converted from `console.error` text to JSON too.
+- Body limit: 1 MB → `413 { error: "Request body is too large" }`.
+- `.env.example` completed (added missing required `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, plus `PORT`, `CORS_ORIGIN`, `ANTHROPIC_API_KEY`).
+
+**Verified**
+- **54 pass, 0 fail, 140 expect() calls** (33 previous + 9 env/CORS-parsing + 12 route-level: health 3, request-id/logging 5, CORS 3, body limit 1). `typecheck`, `build` pass; CI-like run with `.env` renamed away passes.
+- Boot with no env at all exits code 1 with `Invalid environment variables:` and the list of missing names (DATABASE_URL, CLERK_SECRET_KEY, …).
+- Live server on port 3100 with the real `.env`: `/healthz` 200, `/readyz` 200 (first DB round-trip ~2.7 s cold), `/sessions` without token 401, echoed `X-Request-Id: live-check-12345`, JSON access log lines in stdout.
+
+**Surprises / notes**
+- Hono already ships `requestId()` and `secureHeaders()`; wrote a small custom request-id middleware only to reject unsafe client-supplied values (header/log injection) instead of echoing anything.
+- The local shell has `NODE_TLS_REJECT_UNAUTHORIZED=0` in the Windows **user** environment (not from this repo). The server printed a warning. Never put that variable on Render — it disables TLS certificate checks.
+
+**Revision question:** In one sentence each: what is the difference between `/healthz` and `/readyz`, and why should `/readyz` return 503 instead of crashing the process?
+
 ## 24 Dec 2026 — Session 2: real tests (credits + routes)
 
 **Built**

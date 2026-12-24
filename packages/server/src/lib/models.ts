@@ -2,6 +2,7 @@ import { anthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
 import { openai } from "@ai-sdk/openai";
+import { env } from "../config";
 import {
   findSupportedChatModel,
   type SupportedChatModel,
@@ -84,8 +85,7 @@ function resolveOpenAIModel(modelId: OpenAIModelId): ResolvedModel {
 };
 
 function getGeminiApiKey() {
-  const apiKey =
-    process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+  const apiKey = env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY environment variable is required for Gemini models");
   }
@@ -93,7 +93,7 @@ function getGeminiApiKey() {
 };
 
 function getGroqApiKey() {
-  const apiKey = process.env.GROQ_API_KEY ?? process.env.GROQ_GEMINI_KEY;
+  const apiKey = env.GROQ_API_KEY || env.GROQ_GEMINI_KEY;
   if (!apiKey) {
     throw new Error("GROQ_API_KEY environment variable is required for Groq models");
   }
