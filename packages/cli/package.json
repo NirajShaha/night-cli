@@ -1,29 +1,45 @@
 {
-  "name": "@nightcli/cli",
-  "module": "src/index.tsx",
+  "name": "nightcli",
+  "version": "0.1.0",
+  "description": "NightCLI - an AI coding assistant in your terminal (OpenTUI). Public demo with free Gemini/Groq models and sandbox credits.",
+  "license": "MIT",
   "type": "module",
-  "private": true,
   "bin": {
-    "nightcli":"./bin/nightcli"
+    "nightcli": "./bin/nightcli"
+  },
+  "files": [
+    "dist",
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "dependencies": {
+    "react-router": "^7.15.1"
+  },
+  "optionalDependencies": {
+    "@opentui/core-darwin-arm64": "0.2.15",
+    "@opentui/core-darwin-x64": "0.2.15",
+    "@opentui/core-linux-arm64": "0.2.15",
+    "@opentui/core-linux-x64": "0.2.15",
+    "@opentui/core-win32-arm64": "0.2.15",
+    "@opentui/core-win32-x64": "0.2.15"
   },
   "scripts": {
     "dev": "bun run --watch src/index.tsx",
     "build": "bun build src/index.tsx --outdir dist --target bun"
   },
   "devDependencies": {
-    "@nightcli/server": "workspace:*",
-    "@types/bun": "latest",
-    "@types/node": "^25.9.1",
-    "@types/react": "^19.2.15"
-  },
-  "peerDependencies": {
-    "typescript": "^5"
-  },
-  "dependencies": {
     "@ai-sdk/react": "^4.0.80",
+    "@nightcli/server": "workspace:*",
     "@nightcli/shared": "workspace:*",
     "@opentui/core": "^0.2.15",
     "@opentui/react": "^0.2.15",
+    "@types/bun": "latest",
+    "@types/node": "^25.9.1",
+    "@types/react": "^19.2.15",
     "ai": "^6.0.184",
     "date-fns": "4.1.0",
     "hono": "^4.12.23",

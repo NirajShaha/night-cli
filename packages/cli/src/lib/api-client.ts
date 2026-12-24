@@ -1,9 +1,10 @@
 import { hc } from "hono/client";
 import type { AppType } from "@nightcli/server";
 import { clearAuth, getAuth } from "./auth";
+import { getCliConfig } from "./public-config";
 
 export const apiClient = hc<AppType>(
-  process.env.API_URL ?? "http://localhost:3000",
+  getCliConfig().apiUrl,
   {
     fetch: async (
       input: Parameters<typeof fetch>[0],

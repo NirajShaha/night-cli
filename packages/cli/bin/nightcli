@@ -1,10 +1,6 @@
 #!/usr/bin/env bun
-import dotenv from "dotenv";
-import path from "path";
-
-dotenv.config({
-  path: path.resolve(import.meta.dirname, "../../../.env"),
-  quiet: true,
-});
-
-await import("../src/index.tsx");
+// Entry point for the published `nightcli` npm package.
+// The CLI is bundled into ./dist (JS + OpenTUI assets), so no node_modules
+// and no local .env file are needed here. Environment overrides (API_URL,
+// CLERK_FRONTEND_API, CLERK_OAUTH_CLIENT_ID) still work if set.
+await import("../dist/index.js");
