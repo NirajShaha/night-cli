@@ -2,6 +2,29 @@
 
 Newest entries on top. 5–10 lines each: what I built, why, what broke, one revision question.
 
+## 24 Dec 2026 — Session 6: deploy the API to Render (live)
+
+**What was done**
+- Created a Render **Web Service → Docker** from `NirajShaha/night-cli` (branch `main`, root context, Dockerfile `packages/server/Dockerfile`, region Singapore, Free instance, health check `/healthz`, auto-deploy on `main`). Service URL: **https://nightcli-api-niraj.onrender.com**.
+- Render env vars (names only): `DATABASE_URL` (Neon pooled), `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `POLAR_ACCESS_TOKEN`, `POLAR_PRODUCT_ID`, `POLAR_CREDITS_METER_ID`, `POLAR_SERVER=sandbox`, `GEMINI_API_KEY`, `GROQ_API_KEY` (value of local `GROQ_GEMINI_KEY`). **No** OpenAI/Anthropic keys, no `DIRECT_URL`, no `PORT` (Render sets it).
+- Clerk OAuth app: added redirect URI `https://nightcli-api-niraj.onrender.com/auth/callback` (kept localhost one).
+- Wrote `docs/deploy.md` (settings, env table, smoke commands, migrations note, troubleshooting/rollback).
+
+**Verified from here (curl)**
+- `GET /healthz` → 200 `{"status":"ok"}`; `GET /readyz` → 200 `{"status":"ok","checks":{"database":"ok"}}` (Neon; ~5 s cold); `GET /sessions` → 401; `GET /billing/success` → 200 text.
+- `GET /auth/callback` with a valid state → 302 to `http://localhost:4567/callback?code=…&state=…`; missing params → 400; bad state → 400.
+
+**Verified by user (CLI against production)**
+- `$env:API_URL="https://nightcli-api-niraj.onrender.com"; bun run dev:cli` → `/login` (Clerk redirect through Render and back to localhost) → credits (Polar sandbox test card) → `/new` chat works against the Render-hosted API.
+
+**Surprises / notes**
+- Render build logs confirm the server listens on Render's `PORT=10000` (our `env.PORT` change from Session 3 was required).
+- Render's health probes hit `/healthz` every ~5 s — visible as JSON request logs.
+- Render auto-deploys every push to `main` for now (no CI gate) — Session 11 fixes that with a CI-gated deploy (GHCR image + deploy hook).
+- On this machine `npm` (the .ps1 wrapper) is blocked by PowerShell execution policy; `npm.cmd` works (v11.20). No `~/.npmrc` yet → npm publish in Session 6b needs a login.
+
+**Revision question:** Why does a cold first request to the free Render service take ~1 minute, and which parts (build vs runtime, DB vs API) are slow for which reason?
+
 ## 24 Dec 2026 — Session 5: Neon + first Prisma migration
 
 **Found first**
