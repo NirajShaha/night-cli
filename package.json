@@ -6,10 +6,15 @@
     "dev:cli": "bun run --watch packages/cli/src/index.tsx",
     "dev:server": "bun run --hot packages/server/src/index.ts",
     "build:cli": "bun run --filter @nightcli/cli build",
+    "build:server": "bun run --cwd packages/server build",
+    "build": "bun run build:cli && bun run build:server",
+    "typecheck": "tsc --noEmit -p packages/shared/tsconfig.json && tsc --noEmit -p packages/server/tsconfig.json && tsc --noEmit -p packages/cli/tsconfig.json",
+    "test": "bun test",
     "link:cli": "bun run build:cli && cd packages/cli && bun link"
   },
   "devDependencies": {
-    "@types/node": "^25.9.1"
+    "@types/node": "^25.9.1",
+    "typescript": "^7.1.2"
   },
   "dependencies": {
     "dotenv": "17.4.2"

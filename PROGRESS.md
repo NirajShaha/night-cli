@@ -1,0 +1,27 @@
+# Project 1 — NightCLI progress
+
+Plan: `..\plan\00-master-plan.md` §4. One tick per session: **date + commit**.
+
+| Session | Task | Status |
+|---|---|---|
+| 0 | Prep: run NightCLI locally (accounts for Neon/Render/Vercel/Sentry still to do later) | Done 24 Dec 2026 — running locally; accounts later |
+| 1 | Repo hygiene + baseline CI (`ci.yml`, scripts, smoke test), gitleaks history scan, branch protection | In progress 24 Dec 2026 — CI files on branch; gitleaks: 0 leaks (17 commits) |
+| 2 | Real tests (credits logic, sessions/billing handlers via `app.request()`, auth mocking) | Pending |
+| 3 | Env validation (`zod`), `/healthz` + `/readyz`, CORS, request-id, JSON logs, body limit | Pending |
+| 3b | Free-tier Gemini + Groq models (decided early) | **Done 24 Dec 2026** — `cd231c1` on `feat/gemini-groq-models` (5 models tested with real keys) |
+| 4 | Docker: multi-stage server Dockerfile, `.dockerignore`, compose with Postgres | Pending |
+| 5 | Neon: project, branches, first Prisma migration + `migrate deploy` | Pending |
+| 6 | Deploy API to Render (free-tier keys only), smoke-test docs | Pending |
+| 6b | CLI usable by others: baked defaults, npm package via Bun, user README | Pending |
+| 7 | Revision day + ADR-002 deploy topology | Pending |
+| 8 | Web dashboard scaffold (`packages/web`, Next.js 16.5 + shadcn) | Pending |
+| 9 | Dashboard screens (Overview, Sessions, Credits/Billing, Settings) | Pending |
+| 10 | Deploy web to Vercel, close CORS/Clerk/Polar loop | Pending |
+| 11 | CD pipeline (GHCR image by SHA → Render deploy hook), Trivy, Dependabot | Pending |
+| 12 | Observability (Sentry, uptime) + rate limit + runbook | Pending |
+| 13 | Kubernetes basics locally (kind/WSL2 k3s) | Pending |
+| 14 | AWS account setup + ECS Fargate lab (time-boxed, teardown same day) | Pending |
+| 15 | Publish: README, demo video, retro, tag `v1.0.0`, resume bullets | Pending |
+
+Done log:
+- **3b** — `cd231c1` feat(models): added `@ai-sdk/google@3.0.156`, `@ai-sdk/groq@3.0.86`; models `gemini-3.5-flash-lite` (default), `gemini-3.6-flash`, `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`; real-key tests passed; tool calling verified.
