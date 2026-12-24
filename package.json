@@ -1,11 +1,12 @@
 {
-  "name": "nightcli",
+  "name": "nightcli-workspace",
   "version": "1.0.0",
+  "private": true,
   "workspaces": ["packages/*"],
   "scripts": {
     "dev:cli": "bun run --watch packages/cli/src/index.tsx",
     "dev:server": "bun run --hot packages/server/src/index.ts",
-    "build:cli": "bun run --filter @nightcli/cli build",
+    "build:cli": "bun run --filter nightcli build",
     "build:server": "bun run --cwd packages/server build",
     "build": "bun run build:cli && bun run build:server",
     "typecheck": "tsc --noEmit -p packages/shared/tsconfig.json && tsc --noEmit -p packages/server/tsconfig.json && tsc --noEmit -p packages/cli/tsconfig.json",

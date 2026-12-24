@@ -1,7 +1,7 @@
 {
   "name": "@nightcli/shared",
   "type": "module",
-  "private": "true",
+  "private": true,
   "exports": {
     ".": "./src/index.ts"
   },
@@ -11,5 +11,6 @@
   "dependencies": {
     "ai": "^6.0.184",
     "zod": "^4.4.3"
-  }
+  },
+  "version": "0.0.0"
 }
