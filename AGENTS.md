@@ -1,0 +1,46 @@
+# NightCLI — Agent Guide (read first every session)
+
+NightCLI is a terminal AI chat app: a **CLI** (OpenTUI + React on Bun), an **API** (Hono + Bun), **Postgres** (Prisma 7 via `@prisma/adapter-pg`), **Clerk** login (OAuth token trust), **Polar** credits (sandbox) and **AI SDK 6** providers (OpenAI/Anthropic kept for local use; Gemini + Groq free-tier for the public demo).
+
+Workspace root: `C:\Users\niraj\projects` (shared roadmap in `..\plan\00-master-plan.md`, status in `..\PORTFOLIO.md`).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `packages/cli` | Terminal UI (`src/index.tsx`, screens, providers). Reads `API_URL`, `CLERK_FRONTEND_API`, `CLERK_OAUTH_CLIENT_ID` from env (root `.env` locally; baked defaults later in Session 6b). |
+| `packages/server` | Hono API: `/auth/callback`, `/sessions`, `/chat`, `/billing/*`. `src/lib/models.ts` = provider resolvers. |
+| `packages/shared` | `SUPPORTED_CHAT_MODELS` + `DEFAULT_CHAT_MODEL_ID` (`src/models.ts`), modes + tool contracts (`src/schemas.ts`), tests. |
+| `packages/database` | Prisma schema (`prisma/schema.prisma`, one `Session` table so far) + `src/client.ts` (`db`). No migrations folder yet (Session 5). |
+
+## Commands (from repo root)
+
+| Command | What it does |
+|---|---|
+| `bun install` | Install workspace deps (postinstall runs `prisma generate`; needs `DATABASE_URL`, even a dummy one). |
+| `bun run dev:server` | API on `http://localhost:3000` (hot reload). |
+| `bun run dev:cli` | Terminal UI (re-run after changing shared/server types). |
+| `bun run typecheck` | `tsc --noEmit` for shared, server, cli (TypeScript 7). |
+| `bun run test` | `bun test` (currently `packages/shared/src/models.test.ts`; real tests come in Session 2). |
+| `bun run build` | `build:cli` + `build:server` (bundles into `dist/`, ignored by git). |
+
+## Env (names only — values live in local `.env`, never committed)
+
+Server needs: `DATABASE_URL`, `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `POLAR_ACCESS_TOKEN`, `POLAR_PRODUCT_ID`, `POLAR_CREDITS_METER_ID`, `POLAR_SERVER` (`sandbox`), `OPENAI_API_KEY` (local models), `GEMINI_API_KEY`, `GROQ_API_KEY` (falls back to legacy `GROQ_GEMINI_KEY`).
+CLI needs: `API_URL`, `CLERK_FRONTEND_API`, `CLERK_OAUTH_CLIENT_ID`.
+CI uses a dummy `DATABASE_URL` only so `prisma generate` can load `prisma.config.ts`.
+
+## Rules
+
+- **Explain in simple English** (short sentences, everyday examples) before changing code; one session per sitting.
+- **Branch → PR → green CI → squash merge.** Do not push to `main` directly. Branch names `feat/...`, `fix/...`, `chore/...`, `docs/...`; Conventional Commit messages.
+- **No secrets in Git, tests or docs.** Never paste keys/tokens; `.env` stays local; `.env.example` lists names only. Run gitleaks when touching secrets/config.
+- **Keep existing Anthropic/OpenAI model entries unchanged.** New models need a pricing entry (credits math uses it).
+- **Tests:** AI calls are mocked/faked in CI; real-key checks are manual. `app.request()` for Hono route tests (Session 2).
+- **Public demo plan:** Render Free API + Neon Postgres + Polar sandbox + Gemini/Groq free-tier keys only on the server; Clerk dev instance; CLI published to npm in Session 6b.
+
+## Current state (update when the phase changes)
+
+- Branch `feat/gemini-groq-models` (PR open). Session 3b done early (`cd231c1`): Gemini + Groq models added and tested with real keys.
+- Session 1 (`ci.yml`, scripts, smoke test) committed on the same branch, waiting for first GitHub Actions run.
+- Next: merge PR after green CI → enable `main` branch protection → trivial protected PR → Session 2.
