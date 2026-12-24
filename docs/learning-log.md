@@ -2,6 +2,28 @@
 
 Newest entries on top. 5–10 lines each: what I built, why, what broke, one revision question.
 
+## 24 Dec 2026 — Session 5: Neon + first Prisma migration
+
+**Found first**
+- `DATABASE_URL` in `.env` already pointed to a **Neon pooled** URL (`…-pooler.c-7.us-east-1.aws.neon.tech/neondb`).
+- Neon already had `Session` (3 rows) and an **empty** `_prisma_migrations` table — tables were created earlier outside migrations. The repo had **no** `prisma/migrations` folder.
+
+**Built**
+- `prisma.config.ts`: migration datasource = `process.env.DIRECT_URL || env("DATABASE_URL")`. Runtime code (`src/client.ts`) keeps using `DATABASE_URL` (pooled). `.env.example` documents `DIRECT_URL` (Neon: `DATABASE_URL` without `-pooler` in the host).
+- Generated the first migration with `prisma migrate dev --name init` against a throwaway Docker Postgres (`DIRECT_URL` override → `127.0.0.1:5433`): `prisma/migrations/20261224112713_init/migration.sql` (`CREATE TABLE "Session"` + `Session_userId_idx`) and `migration_lock.toml`.
+- **Baselined Neon** instead of re-running CREATE TABLE: `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` → "No difference detected"; then `prisma migrate resolve --applied 20261224112713_init` recorded the migration in `_prisma_migrations` without changing data.
+- Added `DIRECT_URL` to local `.env` (derived from `DATABASE_URL` by removing `-pooler.`; never printed).
+
+**Verified**
+- Neon (direct URL via `.env DIRECT_URL`): `migrate deploy` → "No pending migrations to apply", `migrate status` → "Database schema is up to date!".
+- Neon (pooled runtime URL, same as the app): sees `Session` + `_prisma_migrations`; **3 Session rows preserved**; migration record applied; `db.session.findFirst()` returns a row.
+- Fresh empty Docker Postgres: `migrate deploy` applied the init migration; `\dt` shows `Session` + `_prisma_migrations`; second deploy → "No pending migrations to apply" (idempotent). Stack stopped afterwards.
+
+**Why baseline instead of plain deploy**
+- `migrate deploy` on a DB that already has the tables but no migration record fails (`CREATE TABLE` → already exists). With the schema diff confirmed identical, marking it applied is the safe path for existing data.
+
+**Revision question:** Why do migrations need the direct (non-pooled) Neon URL while the app can use the pooled URL? What would you do if `migrate diff` had shown a difference?
+
 ## 24 Dec 2026 — Session 4: Docker (multi-stage image + compose)
 
 **Built**
