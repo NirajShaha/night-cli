@@ -2,6 +2,34 @@
 
 Newest entries on top. 5–10 lines each: what I built, why, what broke, one revision question.
 
+## 24 Dec 2026 — Session 6b: published CLI to npm (`@nirajshaha/nightcli@0.1.0`) + security audit
+
+**Built**
+- `packages/cli/src/lib/public-config.ts`: baked public defaults (prod API URL `https://nightcli-api-niraj.onrender.com`, Clerk Frontend API, OAuth client ID — no secrets); `getCliConfig(env)` allows env overrides for local dev. `api-client.ts` + `oauth.ts` use it.
+- `bin/nightcli`: `#!/usr/bin/env bun` + `import "../dist/index.js"` (no dotenv, no `.env`).
+- Package: **`@nirajshaha/nightcli@0.1.0`**, MIT, `publishConfig.access=public`, files `dist bin README LICENSE`; build libraries in devDependencies; runtime deps only `react-router` + platform optional `@opentui/core-{platform}@0.2.15` (the bundle dynamically imports the native package). 3 new config tests → **57 tests**.
+- README for npm users + LICENSE; workspace root renamed `nightcli-workspace`.
+
+**What broke on the way to publishing (all fixed)**
+- Unscoped name `nightcli` → npm 403 "too similar to existing package night-cli" → published under the user's scope `@nirajshaha/nightcli` (command stays `nightcli`).
+- First tarball test failed at runtime: `Cannot find module '@opentui/core-win32-x64'` → added 6 platform native packages as `optionalDependencies`; also `react-router/dom` stayed external in the bundle → kept `react-router` as a dependency.
+- npm 2FA: `bun publish` ignored `~/.npmrc` token and used web auth; the publish went through **npm staged publishing** (public placeholder `0.0.0-stage` created, real `0.1.0` pending) → approved in npmjs.com → **Staged Packages**. `latest` is now `0.1.0`.
+- Checkout credit mix-up while testing two accounts: Polar attached the 13:00 payment to the old customer (`arohikanawade`) because the browser had that Polar session/email; new user `ofpro8319` still had 0. Retried with a clean browser → new Polar customer `2bc04b54…` got 1000 credits (999 after one chat). Lesson: one browser profile per test account for Polar sandbox.
+
+**Verification**
+- Fresh-cache `bun add @nirajshaha/nightcli` → 0.1.0 (6 packages); installed bin renders; `bunx @nirajshaha/nightcli` from an empty folder renders. User login/upgrade/chat works.
+- Published tarball scan: 16 files, no secrets, no lifecycle scripts, only public defaults.
+- `bun audit`: 82 advisories (2 critical, 29 high) → `bun audit fix` fixed **71 in 8 packages** (hono 4.13.26, react-router 7.18.5, zod 4.6.6, undici 7.30.1, ws 8.23.0/7.5.14, fast-uri 3.1.9, cross-spawn 7.1.1, shell-quote 1.11.0). Remaining: 1 low production (`@ai-sdk/provider-utils` pinned by AI SDK) + 10 dev-only Prisma tooling. Typecheck/57 tests/build pass after upgrade.
+- gitleaks full history: only false positive was `clerkOAuthClientId` → added `.gitleaks.toml` allowlist for `public-config.ts` → **no leaks** (36 commits).
+- Live API probes: 401 on all protected routes (no/bad token), 404 unknown, 413 on 1.1 MB body, no CORS headers for evil origin, secure headers present.
+- Findings + threat model + remaining recommendations in **`docs/security.md`**.
+
+**Open gaps (documented, not yet fixed)**
+- No rate limiting / daily budgets yet (Session 12) → sandbox credits are free, so anyone who signs up can consume free-tier Gemini/Groq quota and Neon compute. No paid keys on Render, so no bill.
+- CLI BUILD mode executes `bash`/write tool calls automatically (no confirmation prompt) — user-side risk; README warns.
+
+**Revision question:** Why is the Clerk OAuth client ID safe to ship to every CLI user while the Clerk secret key is not? What is the worst thing an abuser can do to the demo today, given there are no paid keys on the server?
+
 ## 24 Dec 2026 — Session 6: deploy the API to Render (live)
 
 **What was done**

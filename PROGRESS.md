@@ -12,7 +12,7 @@ Plan: `..\plan\00-master-plan.md` §4. One tick per session: **date + commit**.
 | 4 | Docker: multi-stage server Dockerfile, `.dockerignore`, compose with Postgres | **Done 24 Dec 2026** — image 254 MB (bundle 8.66 MB, non-root `app`, `HEALTHCHECK`); `docker compose up --build`: postgres + server healthy, `/healthz` 200, `/readyz` 200, 401/413 verified, logs JSON |
 | 5 | Neon: project, branches, first Prisma migration + `migrate deploy` | **Done 24 Dec 2026** — Neon project already existed (`neondb`, 3 rows, schema created outside migrations); added `prisma/migrations/20261224112713_init`, `DIRECT_URL` support in `prisma.config.ts`, baselined Neon via `migrate resolve --applied`; fresh Docker DB proven with `migrate deploy` (idempotent) |
 | 6 | Deploy API to Render (free-tier keys only), smoke-test docs | **Done 24 Dec 2026** — live at https://nightcli-api-niraj.onrender.com; Render Docker service (Singapore, Free, `/healthz`); `/healthz` 200, `/readyz` 200 (Neon), `/sessions` 401, auth relay 302/400 verified; Clerk redirect URI added; CLI login + chat against production confirmed working; `docs/deploy.md` written |
-| 6b | CLI usable by others: baked defaults, npm package via Bun, user README | Pending |
+| 6b | CLI usable by others: baked defaults, npm package via Bun, user README | **Done 24 Dec 2026** — published **`@nirajshaha/nightcli@0.1.0`** (npm similarity guard blocked `nightcli`); clean bin shim, public defaults + env override, 57 tests; `bunx @nirajshaha/nightcli` works; tarball scanned clean; security review in `docs/security.md`, `bun audit fix` (71 advisories) + `.gitleaks.toml` |
 | 7 | Revision day + ADR-002 deploy topology | Pending |
 | 8 | Web dashboard scaffold (`packages/web`, Next.js 16.5 + shadcn) | Pending |
 | 9 | Dashboard screens (Overview, Sessions, Credits/Billing, Settings) | Pending |
@@ -25,3 +25,4 @@ Plan: `..\plan\00-master-plan.md` §4. One tick per session: **date + commit**.
 
 Done log:
 - **3b** — `cd231c1` feat(models): added `@ai-sdk/google@3.0.156`, `@ai-sdk/groq@3.0.86`; models `gemini-3.5-flash-lite` (default), `gemini-3.6-flash`, `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`; real-key tests passed; tool calling verified.
+- **6b** — latest PR: published `@nirajshaha/nightcli@0.1.0` to npm (staged-publish approval), clean `bin` + baked public defaults, user README/LICENSE; security audit: `bun audit fix` (hono 4.13.26, zod 4.6.6, react-router 7.18.5, undici 7.30.1, ws, fast-uri, cross-spawn, shell-quote), `.gitleaks.toml`, `docs/security.md`; live API + npm package verified.
