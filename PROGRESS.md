@@ -5,7 +5,7 @@ Plan: `..\plan\00-master-plan.md` §4. One tick per session: **date + commit**.
 | Session | Task | Status |
 |---|---|---|
 | 0 | Prep: run NightCLI locally (accounts for Neon/Render/Vercel/Sentry still to do later) | Done 24 Dec 2026 — running locally; accounts later |
-| 1 | Repo hygiene + baseline CI (`ci.yml`, scripts, smoke test), gitleaks history scan, branch protection | In progress 24 Dec 2026 — CI files on branch; gitleaks: 0 leaks (17 commits) |
+| 1 | Repo hygiene + baseline CI (`ci.yml`, scripts, smoke test), gitleaks history scan, branch protection | **Done 24 Dec 2026** — PR #12 merged (`4bf2185`); CI green; `main` protected (requires PR + `ci` check, strict, admins included); gitleaks: 0 leaks in 17 commits |
 | 2 | Real tests (credits logic, sessions/billing handlers via `app.request()`, auth mocking) | Pending |
 | 3 | Env validation (`zod`), `/healthz` + `/readyz`, CORS, request-id, JSON logs, body limit | Pending |
 | 3b | Free-tier Gemini + Groq models (decided early) | **Done 24 Dec 2026** — `cd231c1` on `feat/gemini-groq-models` (5 models tested with real keys) |

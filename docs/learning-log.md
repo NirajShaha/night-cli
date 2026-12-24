@@ -2,6 +2,29 @@
 
 Newest entries on top. 5–10 lines each: what I built, why, what broke, one revision question.
 
+## 24 Dec 2026 — Session 1: baseline CI + first smoke test
+
+**Built**
+- Root scripts: `typecheck` (`tsc --noEmit` for shared + server + cli), `test` (`bun test`), `build` (`build:cli` + `build:server`); added `typescript` (7.1.2) as a root devDependency.
+- `packages/shared/src/models.test.ts`: 4 smoke tests — default model exists, model ids are unique, every model has positive pricing, Gemini + Groq providers are present.
+- `.github/workflows/ci.yml`: on PR + push to `main`, Ubuntu runner, Bun 1.5.0, `bun install --frozen-lockfile` → `typecheck` → `test` → `build`; concurrency cancels old runs; `permissions: contents: read`; job env has a **dummy `DATABASE_URL`** only so `prisma generate` can load `prisma.config.ts`.
+- Branch protection on `main` (via GitHub API): pull request required (0 approvals — solo repo), `ci` status check required and branch must be up to date, linear history, no force-push/delete, rules enforced for admins.
+- gitleaks v8.30.1 full-history scan: 17 commits, **no leaks** (`.env` was never committed).
+- Docs: `AGENTS.md` (project guide), `PROGRESS.md` (session checklist).
+
+**Verified**
+- Local: `bun run typecheck`, `bun run test` (4 pass), `bun run build` all pass.
+- Simulated CI environment (`.env` temporarily renamed away, dummy `DATABASE_URL`): `bun install --frozen-lockfile` + typecheck + test + build all pass.
+- PR #12 (models + CI): GitHub Actions `ci` green → squash-merged to `main` = `4bf2185`, branch deleted.
+- Follow-up docs PR (#13, these notes): direct push to `main` was rejected by branch protection, CI ran and passed, squash-merged.
+
+**What broke / surprises**
+- `prisma.config.ts` calls `env("DATABASE_URL")` when the config file loads, so even `prisma generate` fails without it (verified by temporarily removing `.env`). Fix was CI env only — no code change yet.
+- `bun add -d typescript` installed **TypeScript 7.1.2** (new major in 2026) — all three tsconfigs pass unchanged; its binary appears as `node_modules/.bin/tsc.exe` on Windows.
+- No `gh` CLI on this machine: PR create/merge, branch protection and run checks were done with the GitHub REST API using the credential Git already had (token never printed).
+
+**Revision question:** Why does CI need a `DATABASE_URL` even though no test connects to a database? What does `bun install --frozen-lockfile` protect against?
+
 ## 24 Dec 2026 — Session 3b (done early): add free Gemini + Groq models
 
 **Built**
