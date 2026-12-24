@@ -1,13 +1,70 @@
+import { env } from "./config";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { bodyLimit } from "hono/body-limit";
+import { cors } from "hono/cors";
+import { secureHeaders } from "hono/secure-headers";
+import { db } from "@nightcli/database/client";
 
+import { parseCorsOrigins } from "./env";
+import { log, serializeError } from "./lib/logger";
+import { requestIdMiddleware } from "./middleware/request-id";
+import { requestLogger } from "./middleware/request-logger";
 import { requireAuth } from "./middleware/require-auth";
 import sessions from "./routes/sessions";
 import chat from "./routes/chat";
 import auth from "./routes/auth";
 import billing from "./routes/billing";
+import type { AppEnv } from "./types";
 
-export const app = new Hono();
+const MAX_BODY_BYTES = 1024 * 1024; // 1 MB
+const corsOrigins = parseCorsOrigins(env.CORS_ORIGIN);
+
+export const app = new Hono<AppEnv>();
+
+// Order matters: every response gets an id and a log line, even errors.
+app.use("*", requestIdMiddleware);
+app.use("*", requestLogger);
+app.use("*", secureHeaders());
+app.use(
+  "*",
+  bodyLimit({
+    maxSize: MAX_BODY_BYTES,
+    onError: (c) => c.json({ error: "Request body is too large" }, 413),
+  }),
+);
+
+// Only needed when a browser app (the web dashboard) calls the API from
+// another origin. The CLI sends no Origin header, so CORS is not required.
+if (corsOrigins.length > 0) {
+  app.use(
+    "*",
+    cors({
+      origin: corsOrigins,
+      allowMethods: ["GET", "POST", "OPTIONS"],
+      allowHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
+      exposeHeaders: ["X-Request-Id"],
+      maxAge: 600,
+    }),
+  );
+}
+
+// Liveness: the process is up and serving HTTP. No dependencies.
+app.get("/healthz", (c) => c.json({ status: "ok" }));
+
+// Readiness: can we serve real traffic? For now that means the database answers.
+app.get("/readyz", async (c) => {
+  try {
+    await db.$queryRaw`SELECT 1`;
+    return c.json({ status: "ok", checks: { database: "ok" } });
+  } catch (error) {
+    log("error", "readiness_failed", {
+      requestId: c.get("requestId"),
+      error: serializeError(error),
+    });
+    return c.json({ status: "error", checks: { database: "error" } }, 503);
+  }
+});
 
 app.onError((error, c) => {
   if (error instanceof HTTPException) {
@@ -19,7 +76,10 @@ app.onError((error, c) => {
     );
   }
 
-  console.error("Unhandled server error", error);
+  log("error", "unhandled_error", {
+    requestId: c.get("requestId"),
+    error: serializeError(error),
+  });
   return c.json({ error: "Internal server error" }, 500);
 });
 
@@ -36,4 +96,4 @@ const routes = app
 
 export type AppType = typeof routes;
 // idleTimeout must be high, otherwise LLM tool calls might not complete
-export default { port: 3000, fetch: app.fetch, idleTimeout: 255 };
+export default { port: env.PORT, fetch: app.fetch, idleTimeout: 255 };

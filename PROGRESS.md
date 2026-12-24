@@ -7,7 +7,7 @@ Plan: `..\plan\00-master-plan.md` §4. One tick per session: **date + commit**.
 | 0 | Prep: run NightCLI locally (accounts for Neon/Render/Vercel/Sentry still to do later) | Done 24 Dec 2026 — running locally; accounts later |
 | 1 | Repo hygiene + baseline CI (`ci.yml`, scripts, smoke test), gitleaks history scan, branch protection | **Done 24 Dec 2026** — PR #12 merged (`4bf2185`); CI green; `main` protected (requires PR + `ci` check, strict, admins included); gitleaks: 0 leaks in 17 commits |
 | 2 | Real tests (credits logic, sessions/billing handlers via `app.request()`, auth mocking) | **Done 24 Dec 2026** — 33 tests pass (11 credits + 22 route tests + 4 model smoke); fakes for DB/Polar/Clerk; `app` exported for tests; branch `test/session-2-server-tests` |
-| 3 | Env validation (`zod`), `/healthz` + `/readyz`, CORS, request-id, JSON logs, body limit | Pending |
+| 3 | Env validation (`zod`), `/healthz` + `/readyz`, CORS, request-id, JSON logs, body limit | **Done 24 Dec 2026** — `env.ts`/`config.ts` fail fast; 54 tests pass; live `/healthz` 200 + `/readyz` 200; 1 MB body limit; CORS from `CORS_ORIGIN`; `PORT` from env |
 | 3b | Free-tier Gemini + Groq models (decided early) | **Done 24 Dec 2026** — `cd231c1` on `feat/gemini-groq-models` (5 models tested with real keys) |
 | 4 | Docker: multi-stage server Dockerfile, `.dockerignore`, compose with Postgres | Pending |
 | 5 | Neon: project, branches, first Prisma migration + `migrate deploy` | Pending |

@@ -1,13 +1,10 @@
 import { createMiddleware } from "hono/factory";
 import { authenticateOAuthRequest } from "../lib/auth";
+import type { AppEnv } from "../types";
 
-export type AuthenticatedEnv = {
-  Variables: {
-    userId: string;
-  };
-};
+export type AuthenticatedEnv = AppEnv;
 
-export const requireAuth = createMiddleware<AuthenticatedEnv>(async (c, next) => {
+export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   try {
     const auth = await authenticateOAuthRequest(c.req.raw);
     if (!auth) {

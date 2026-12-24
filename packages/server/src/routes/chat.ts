@@ -22,6 +22,7 @@ import type { AuthenticatedEnv } from "../middleware/require-auth";
 import { requireCreditsBalance } from "../middleware/require-credits-balance";
 import { calculateCreditsForUsage } from "../lib/credits";
 import { ingestAiUsage } from "../lib/polar";
+import { log, serializeError } from "../lib/logger";
 import { isSupportedChatModel, resolveChatModel } from "../lib/models";
 
 type ChatMessageMetadata = {
@@ -164,11 +165,11 @@ const app = new Hono<AuthenticatedEnv>()
               credits: billableUsage.credits,
             });
           } catch (error) {
-            console.error("Failed to ingest Polar AI usage for chat message", {
-              error,
+            log("error", "polar_usage_ingest_failed", {
               sessionId: id,
               messageId: event.responseMessage.id,
               userId,
+              error: serializeError(error),
             });
           }
         },
