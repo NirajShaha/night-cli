@@ -13,13 +13,13 @@ This is the **public demo build**: sign in, get sandbox credits through Polar (t
 ## Run it
 
 ```bash
-bunx nightcli
+bunx @nirajshaha/nightcli
 ```
 
 or install it globally:
 
 ```bash
-bun add -g nightcli
+bun add -g @nirajshaha/nightcli
 nightcli
 ```
 

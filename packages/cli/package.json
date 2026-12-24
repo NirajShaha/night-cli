@@ -1,8 +1,11 @@
 {
-  "name": "nightcli",
+  "name": "@nirajshaha/nightcli",
   "version": "0.1.0",
   "description": "NightCLI - an AI coding assistant in your terminal (OpenTUI). Public demo with free Gemini/Groq models and sandbox credits.",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "bin": {
     "nightcli": "./bin/nightcli"
