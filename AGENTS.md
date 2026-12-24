@@ -41,6 +41,7 @@ CI uses a dummy `DATABASE_URL` only so `prisma generate` can load `prisma.config
 
 ## Current state (update when the phase changes)
 
-- Branch `feat/gemini-groq-models` (PR open). Session 3b done early (`cd231c1`): Gemini + Groq models added and tested with real keys.
-- Session 1 (`ci.yml`, scripts, smoke test) committed on the same branch, waiting for first GitHub Actions run.
-- Next: merge PR after green CI → enable `main` branch protection → trivial protected PR → Session 2.
+- `main` is at the Session 3b + Session 1 squash merge (`4bf2185`, PR #12): free Gemini + Groq models (`gemini-3.5-flash-lite` default) and baseline CI (`ci.yml`, `typecheck`/`test`/`build`, 4 smoke tests).
+- `main` is protected: PR required (0 approvals — solo repo), `ci` check required and must be up to date, linear history, no force push/delete, enforced for admins. **Never push to `main` directly.**
+- Remaining for the public demo: Sessions 2–15 (tests, hardening, Docker, Neon, Render, npm CLI, web, CD, observability, k8s, AWS lab, publish).
+- Next session: **Session 2 — real tests** (credits math, sessions/billing handlers via `app.request()`, auth mocking).
