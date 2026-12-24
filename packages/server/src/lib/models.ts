@@ -1,4 +1,6 @@
 import { anthropic } from "@ai-sdk/anthropic";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { createGroq } from "@ai-sdk/groq";
 import { openai } from "@ai-sdk/openai";
 import {
   findSupportedChatModel,
@@ -12,6 +14,7 @@ import type { LanguageModel } from "ai";
 type AnthropicModelId = Extract<SupportedChatModel, { provider: "anthropic" }>["id"];
 type OpenAIModelId = Extract<SupportedChatModel, { provider: "openai" }>["id"];
 type GeminiModelId = Extract<SupportedChatModel, { provider: "google" }>["id"];
+type GroqModelId = Extract<SupportedChatModel, { provider: "groq" }>["id"];
 
 export type ResolvedModel = {
   model: LanguageModel;
@@ -80,6 +83,39 @@ function resolveOpenAIModel(modelId: OpenAIModelId): ResolvedModel {
   };
 };
 
+function getGeminiApiKey() {
+  const apiKey =
+    process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY environment variable is required for Gemini models");
+  }
+  return apiKey;
+};
+
+function getGroqApiKey() {
+  const apiKey = process.env.GROQ_API_KEY ?? process.env.GROQ_GEMINI_KEY;
+  if (!apiKey) {
+    throw new Error("GROQ_API_KEY environment variable is required for Groq models");
+  }
+  return apiKey;
+};
+
+function resolveGeminiModel(modelId: GeminiModelId): ResolvedModel {
+  return {
+    model: createGoogleGenerativeAI({ apiKey: getGeminiApiKey() })(modelId),
+    provider: "google",
+    modelId,
+  };
+};
+
+function resolveGroqModel(modelId: GroqModelId): ResolvedModel {
+  return {
+    model: createGroq({ apiKey: getGroqApiKey() })(modelId),
+    provider: "groq",
+    modelId,
+  };
+};
+
 function resolveSupportedChatModel(model: SupportedChatModel): ResolvedModel {
   const provider = model.provider;
 
@@ -88,6 +124,10 @@ function resolveSupportedChatModel(model: SupportedChatModel): ResolvedModel {
       return resolveAnthropicModel(model.id);
     case "openai":
       return resolveOpenAIModel(model.id);
+    case "google":
+      return resolveGeminiModel(model.id as GeminiModelId);
+    case "groq":
+      return resolveGroqModel(model.id as GroqModelId);
     default:
       return assertUnsupportedProvider(provider);
   }

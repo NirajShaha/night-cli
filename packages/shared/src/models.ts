@@ -3,7 +3,7 @@ export type ModelPricing = {
   outputUsdPerMillionTokens: number;
 };
 
-export type SupportedProvider = "anthropic" | "openai";
+export type SupportedProvider = "anthropic" | "openai" | "google" | "groq";
 
 type SupportedChatModelDefinition = {
   id: string;
@@ -76,6 +76,49 @@ export const SUPPORTED_CHAT_MODELS = [
       outputUsdPerMillionTokens: 0.13,
     },
   },
+  // Free-tier demo providers. Prices below are the providers' published
+  // paid-tier prices (Dec 2026) so credit math still behaves like production;
+  // requests made with free-tier keys cost the owner $0.
+  {
+    id: "gemini-3.5-flash-lite",
+    provider: "google",
+    pricing: {
+      inputUsdPerMillionTokens: 0.3,
+      outputUsdPerMillionTokens: 2.5,
+    },
+  },
+  {
+    id: "gemini-3.6-flash",
+    provider: "google",
+    pricing: {
+      inputUsdPerMillionTokens: 0.75,
+      outputUsdPerMillionTokens: 3.75,
+    },
+  },
+  {
+    id: "openai/gpt-oss-120b",
+    provider: "groq",
+    pricing: {
+      inputUsdPerMillionTokens: 0.15,
+      outputUsdPerMillionTokens: 0.6,
+    },
+  },
+  {
+    id: "openai/gpt-oss-20b",
+    provider: "groq",
+    pricing: {
+      inputUsdPerMillionTokens: 0.075,
+      outputUsdPerMillionTokens: 0.3,
+    },
+  },
+  {
+    id: "qwen/qwen3.8-27b",
+    provider: "groq",
+    pricing: {
+      inputUsdPerMillionTokens: 0.8,
+      outputUsdPerMillionTokens: 4,
+    },
+  },
 ] as const satisfies readonly SupportedChatModelDefinition[];
 
 export type SupportedChatModel = (typeof SUPPORTED_CHAT_MODELS)[number];
@@ -85,5 +128,5 @@ export function findSupportedChatModel(modelId: string) {
   return SUPPORTED_CHAT_MODELS.find((model) => model.id === modelId);
 }
 
-// export const DEFAULT_CHAT_MODEL_ID: SupportedChatModelId = "claude-opus-4-6";
-export const DEFAULT_CHAT_MODEL_ID: SupportedChatModelId = "gpt-5-nano";
+// The public demo runs on free-tier Gemini/Groq keys, so Gemini is the default.
+export const DEFAULT_CHAT_MODEL_ID: SupportedChatModelId = "gemini-3.5-flash-lite";
