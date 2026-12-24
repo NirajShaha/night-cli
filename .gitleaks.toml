@@ -1,0 +1,16 @@
+# Gitleaks configuration for NightCLI.
+# The file allowlisted below contains only PUBLIC values baked into the CLI
+# (production API URL, Clerk Frontend API domain, Clerk OAuth client ID).
+# An OAuth client ID is sent in the browser login URL — it is not a secret.
+# The matching OAuth *client secret* is never committed.
+
+title = "nightcli"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public CLI defaults: Clerk OAuth client ID is not a secret"
+paths = [
+  '''packages/cli/src/lib/public-config\.ts$''',
+]
