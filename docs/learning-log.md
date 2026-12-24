@@ -2,6 +2,27 @@
 
 Newest entries on top. 5–10 lines each: what I built, why, what broke, one revision question.
 
+## 24 Dec 2026 — Session 2: real tests (credits + routes)
+
+**Built**
+- Exported `app` from `packages/server/src/index.ts` so tests can call `app.request(path, init)` — real Hono middleware, validators and handlers, no port opened.
+- `src/lib/credits.test.ts` (**11 tests**): gpt-5-nano input/output pricing, rounding partial credits up (300k input → $0.015 → 2 credits), minimum 1 credit for any non-zero cost, 0 tokens → 0 credits, new google/groq pricing (280 and 75 credits), missing/non-integer/negative/NaN/Infinity tokens throw, unknown provider throws, model from another provider throws.
+- `src/app.test.ts` (**22 tests**): fakes registered with `mock.module` BEFORE importing the app — in-memory `fakeDb.session`, `polarState` (balance, throw flag, recorded checkout/portal calls), and a fake Clerk that maps `user_1-token` / `user_2-token` to users.
+- Route coverage: 401 without/invalid token on sessions and chat; checkout/portal 401 + 200 with URL and correct `customerExternalId`; public `/billing/success`; list = own sessions only, newest first, list fields only; get own session with messages; 404 for another user's / unknown session; create 201 owned by caller; 402 with zero credits (nothing created); 503 when balance check throws; 400 for missing/non-string title.
+
+**Why this shape**
+- The routes talk to three outside systems (Postgres, Polar, Clerk). Replace each at the module boundary with a fake we control, then test the real HTTP layer end-to-end. No database, no network, no Clerk account, deterministic and free.
+
+**Verified**
+- Local and CI-like env (`.env` renamed away, dummy `DATABASE_URL`): **33 pass, 0 fail, 87 expect() calls**; `typecheck` and `build` pass.
+- Surprise check: `/sessions/*` and `/chat/*` middleware DO match the bare `/sessions` and `/chat` paths — proven by the 401 tests (not assumed).
+
+**Gotcha to remember**
+- ES module `import` statements are evaluated before file code runs, so a static `import { app } from "./index"` would load the real Polar/Clerk/DB modules before `mock.module` registers the fakes. Solution: static import only `bun:test`, call `mock.module(...)`, then `const { app } = await import("./index")`.
+- Bun runs test files in one process; module mocks are process-wide. Keep mocked-module tests together so one file's fakes don't surprise another.
+
+**Revision question:** Why does `app.test.ts` use `await import("./index")` after `mock.module(...)` instead of a normal top-level static import? What would happen if `credits.test.ts` imported the app first?
+
 ## 24 Dec 2026 — Session 1: baseline CI + first smoke test
 
 **Built**

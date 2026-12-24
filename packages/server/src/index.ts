@@ -7,7 +7,7 @@ import chat from "./routes/chat";
 import auth from "./routes/auth";
 import billing from "./routes/billing";
 
-const app = new Hono();
+export const app = new Hono();
 
 app.onError((error, c) => {
   if (error instanceof HTTPException) {
