@@ -1,0 +1,27 @@
+# Keep the Docker build context small and secret-free.
+
+# Local dependencies and build output (installed/built inside the image)
+node_modules
+**/node_modules
+dist
+**/dist
+coverage
+**/*.log
+
+# Never send local env files to the Docker daemon
+.env
+.env.*
+!.env.example
+
+# Tests are not needed in the image
+**/*.test.ts
+
+# Git, editors, docs
+.git
+.gitignore
+.github
+.idea
+.vscode
+*.md
+docs
+nightcli.excalidraw

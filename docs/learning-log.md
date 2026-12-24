@@ -2,6 +2,29 @@
 
 Newest entries on top. 5–10 lines each: what I built, why, what broke, one revision question.
 
+## 24 Dec 2026 — Session 4: Docker (multi-stage image + compose)
+
+**Built**
+- `packages/server/Dockerfile`, two stages:
+  - **builder** (`oven/bun:1.5.0-alpine`): copies `package.json` + `bun.lock` + each workspace `package.json` first → `bun install --frozen-lockfile --ignore-scripts` (cached layer); copies tsconfig + server/shared/database sources; dummy `ENV DATABASE_URL` (only to load `prisma.config.ts`); runs `prisma generate` then `bun build` → one 8.66 MB `dist/index.js`.
+  - **runner** (`oven/bun:1.5.0-alpine`): adds non-root user `app`, copies only `index.js`, `ENV PORT=3000`, `HEALTHCHECK` (`wget /healthz` every 30 s), `CMD ["bun", "index.js"]`.
+- `.dockerignore`: excludes `node_modules`, `dist`, `.env*` (never sent to the Docker daemon), `.git`, tests, docs.
+- `docker-compose.yml`: `postgres:17-alpine` (named volume, `pg_isready` healthcheck, host `127.0.0.1:5433`), `server` builds the Dockerfile, waits for Postgres healthy, gets the container DB URL + secrets from the local `.env` via variable substitution, host port `${HOST_PORT:-3000}:3000`.
+- Why `--ignore-scripts`: the server postinstall runs `prisma generate`, which needs the Prisma schema files that aren't copied yet during the cached dependency layer. We run it explicitly after COPY.
+
+**Verified (real Docker Desktop, linux/amd64)**
+- `docker build` OK; image **254 MB** (almost all is the Bun base; our app is a single 8.66 MB file). The bundle alone also ran from an empty temp folder (no `node_modules`): `/healthz` 200, `/readyz` 200.
+- `HOST_PORT=3001 docker compose up -d --build` → postgres healthy, server healthy after ~4 s.
+- `/healthz` 200 with secure headers + echoed `X-Request-Id: compose-check-12345`; `/readyz` 200 against the container Postgres (`SELECT 1`); `/sessions` 401; POST of a 1.1 MB body → 413; `docker compose logs server` shows JSON request lines with `requestId`, `status`, `durationMs`.
+- `docker compose exec server id` → `uid=100(app) gid=101(app)`; `/app` contains only `index.js`; no `node_modules`, no `.env`.
+
+**Surprises / notes**
+- Host port 3000 was busy (local dev server), so compose was tested with `HOST_PORT=3001`; the default mapping stays 3000. Host Postgres port is 5433 so both DBs can run at once.
+- Container DB has **no tables yet** (no migrations until Session 5) — `/readyz` only proves the connection works; it is not a schema check.
+- Container startup prints Bun's `Started server:` line and a Clerk telemetry notice before our JSON logs — those lines are not ours.
+
+**Revision question:** Why run `bun install --ignore-scripts` and then `prisma generate` separately in the builder? What does the two-stage split save in image size and attack surface?
+
 ## 24 Dec 2026 — Session 3: hardening (env, health, CORS, request id, JSON logs, body limit)
 
 **Built**

@@ -9,7 +9,7 @@ Plan: `..\plan\00-master-plan.md` §4. One tick per session: **date + commit**.
 | 2 | Real tests (credits logic, sessions/billing handlers via `app.request()`, auth mocking) | **Done 24 Dec 2026** — 33 tests pass (11 credits + 22 route tests + 4 model smoke); fakes for DB/Polar/Clerk; `app` exported for tests; branch `test/session-2-server-tests` |
 | 3 | Env validation (`zod`), `/healthz` + `/readyz`, CORS, request-id, JSON logs, body limit | **Done 24 Dec 2026** — `env.ts`/`config.ts` fail fast; 54 tests pass; live `/healthz` 200 + `/readyz` 200; 1 MB body limit; CORS from `CORS_ORIGIN`; `PORT` from env |
 | 3b | Free-tier Gemini + Groq models (decided early) | **Done 24 Dec 2026** — `cd231c1` on `feat/gemini-groq-models` (5 models tested with real keys) |
-| 4 | Docker: multi-stage server Dockerfile, `.dockerignore`, compose with Postgres | Pending |
+| 4 | Docker: multi-stage server Dockerfile, `.dockerignore`, compose with Postgres | **Done 24 Dec 2026** — image 254 MB (bundle 8.66 MB, non-root `app`, `HEALTHCHECK`); `docker compose up --build`: postgres + server healthy, `/healthz` 200, `/readyz` 200, 401/413 verified, logs JSON |
 | 5 | Neon: project, branches, first Prisma migration + `migrate deploy` | Pending |
 | 6 | Deploy API to Render (free-tier keys only), smoke-test docs | Pending |
 | 6b | CLI usable by others: baked defaults, npm package via Bun, user README | Pending |
