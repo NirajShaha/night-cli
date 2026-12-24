@@ -11,7 +11,7 @@ Workspace root: `C:\Users\niraj\projects` (shared roadmap in `..\plan\00-master-
 | `packages/cli` | Terminal UI (`src/index.tsx`, screens, providers). Reads `API_URL`, `CLERK_FRONTEND_API`, `CLERK_OAUTH_CLIENT_ID` from env (root `.env` locally; baked defaults later in Session 6b). |
 | `packages/server` | Hono API: `/auth/callback`, `/sessions`, `/chat`, `/billing/*`. `src/lib/models.ts` = provider resolvers. |
 | `packages/shared` | `SUPPORTED_CHAT_MODELS` + `DEFAULT_CHAT_MODEL_ID` (`src/models.ts`), modes + tool contracts (`src/schemas.ts`), tests. |
-| `packages/database` | Prisma schema (`prisma/schema.prisma`, one `Session` table so far) + `src/client.ts` (`db`). No migrations folder yet (Session 5). |
+| `packages/database` | Prisma schema (`prisma/schema.prisma`), migrations (`prisma/migrations/`), `prisma.config.ts` and `src/client.ts` (`db`). Runtime uses `DATABASE_URL` (Neon pooled is fine); migrations use `DIRECT_URL` (Neon direct: remove `-pooler` from host), falling back to `DATABASE_URL`. |
 
 ## Commands (from repo root)
 
@@ -25,13 +25,15 @@ Workspace root: `C:\Users\niraj\projects` (shared roadmap in `..\plan\00-master-
 | `bun run build` | `build:cli` + `build:server` (bundles into `dist/`, ignored by git). |
 | `docker build -f packages/server/Dockerfile -t nightcli-api:local .` | Build the API image from the repo root. |
 | `docker compose up --build` | Postgres 17 (host `127.0.0.1:5433`) + API image (host `127.0.0.1:3000`; set `HOST_PORT=3001` if 3000 is busy). `docker compose down` stops it; DB data stays in the `pgdata` volume. |
+| `bun x prisma migrate dev --name <name>` | Run inside `packages/database`. Creates a new migration from schema changes and applies it to a **dev** DB. For local Docker Postgres: `$env:DIRECT_URL="postgresql://nightcli:nightcli@127.0.0.1:5433/nightcli"` (compose postgres must be running; host port 5433). Commit the new `prisma/migrations/` folder. |
+| `bun x prisma migrate deploy` | Run inside `packages/database`. Applies pending migrations. Uses `DIRECT_URL` from `.env` (Neon direct) unless overridden. Already baselined: Neon has `20261224112713_init` recorded in `_prisma_migrations`; check with `bun x prisma migrate status`. |
 
 ## Env (names only — values live in local `.env`, never committed)
 
 Validated at boot by `src/env.ts` (parsed once in `src/config.ts`); missing/invalid values fail fast with a list.
-- Required: `DATABASE_URL` (Postgres URL), `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `POLAR_ACCESS_TOKEN`, `POLAR_PRODUCT_ID`, `POLAR_CREDITS_METER_ID`.
+- Required: `DATABASE_URL` (Postgres URL; runtime uses this — Neon pooled is fine), `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `POLAR_ACCESS_TOKEN`, `POLAR_PRODUCT_ID`, `POLAR_CREDITS_METER_ID`.
 - Defaults: `PORT` (3000), `POLAR_SERVER` (`sandbox`).
-- Optional: `CORS_ORIGIN` (comma-separated browser origins), AI keys `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `GROQ_API_KEY` (falls back to legacy `GROQ_GEMINI_KEY`).
+- Optional: `DIRECT_URL` (direct non-pooled URL, used only by Prisma migrations), `CORS_ORIGIN` (comma-separated browser origins), AI keys `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `GROQ_API_KEY` (falls back to legacy `GROQ_GEMINI_KEY`).
 - CLI needs: `API_URL`, `CLERK_FRONTEND_API`, `CLERK_OAUTH_CLIENT_ID`.
 - CI uses a dummy `DATABASE_URL` only so `prisma generate` can load `prisma.config.ts`; `app.test.ts` sets its own fake env before importing the app.
 
@@ -54,5 +56,5 @@ Validated at boot by `src/env.ts` (parsed once in `src/config.ts`); missing/inva
 
 - `main` is at the Session 3b + Session 1 squash merge (`4bf2185`, PR #12): free Gemini + Groq models (`gemini-3.5-flash-lite` default) and baseline CI (`ci.yml`, `typecheck`/`test`/`build`, 4 smoke tests).
 - `main` is protected: PR required (0 approvals — solo repo), `ci` check required and must be up to date, linear history, no force push/delete, enforced for admins. **Never push to `main` directly.**
-- Remaining for the public demo: Sessions 5–15. Session 4 done: `packages/server/Dockerfile` (multi-stage, non-root, healthcheck), `.dockerignore`, `docker-compose.yml` (Postgres 17 + server). Container DB has **no tables yet** (no migrations until Session 5).
-- Next session: **Session 5 — Neon + first Prisma migration** (create Neon project/branches; `prisma migrate dev --name init` locally; `prisma migrate deploy` to Neon; update compose flow if needed).
+- Remaining for the public demo: Sessions 6–15. Session 5 done: first migration `20261224112713_init` committed; Neon (`neondb`, existing rows preserved) baselined via `migrate resolve --applied`; `DIRECT_URL` used for migrations, pooled `DATABASE_URL` for runtime; fresh-DB `migrate deploy` verified.
+- Next session: **Session 6 — deploy API to Render** (Web Service → Docker, health check `/healthz`, env vars = Neon `DATABASE_URL`, Clerk keys, Polar sandbox keys, free-tier `GEMINI_API_KEY` + `GROQ_API_KEY` only; smoke tests). Then **6b** npm CLI package.
