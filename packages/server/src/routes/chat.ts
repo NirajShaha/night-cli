@@ -20,6 +20,11 @@ import {
 import { buildSystemPrompt } from "../system-prompt";
 import type { AuthenticatedEnv } from "../middleware/require-auth";
 import { requireCreditsBalance } from "../middleware/require-credits-balance";
+import {
+  chatDailyGlobalLimit,
+  chatDailyUserLimit,
+  chatRateLimit,
+} from "../middleware/rate-limit";
 import { calculateCreditsForUsage } from "../lib/credits";
 import { ingestAiUsage } from "../lib/polar";
 import { log, serializeError } from "../lib/logger";
@@ -34,18 +39,29 @@ type ChatMessageMetadata = {
 
 type NightCliUIMessage = UIMessage<ChatMessageMetadata, never, InferUITools<ToolContracts>>;
 
-const submitSchema = z.object({
-  id: z.string(),
-  messages: z
-    .array(
-      z.custom<NightCliUIMessage>((value) => {
-        return value != null && typeof value === "object" && "id" in value && "parts" in value;
-      }),
-    )
-    .min(1),
-  mode: modeSchema,
-  model: z.string().refine(isSupportedChatModel, "Unsupported model"),
-});
+// Input caps: keep one request from burning the shared free-tier AI quota.
+const MAX_CHAT_MESSAGES = 100;
+const MAX_CHAT_INPUT_CHARS = 200_000;
+
+const submitSchema = z
+  .object({
+    id: z.string(),
+    messages: z
+      .array(
+        z.custom<NightCliUIMessage>((value) => {
+          return value != null && typeof value === "object" && "id" in value && "parts" in value;
+        }),
+      )
+      .min(1)
+      .max(MAX_CHAT_MESSAGES),
+    mode: modeSchema,
+    model: z.string().refine(isSupportedChatModel, "Unsupported model"),
+  })
+  .superRefine((value, ctx) => {
+    if (JSON.stringify(value.messages).length > MAX_CHAT_INPUT_CHARS) {
+      ctx.addIssue({ code: "custom", message: "Messages payload is too large" });
+    }
+  });
 
 const submitValidator = zValidator("json", submitSchema, (result, c) => {
   if (!result.success) {
@@ -67,6 +83,9 @@ function hasPendingToolCalls(message: NightCliUIMessage) {
 const app = new Hono<AuthenticatedEnv>()
   .post(
     "/",
+    chatRateLimit,
+    chatDailyUserLimit,
+    chatDailyGlobalLimit,
     requireCreditsBalance,
     submitValidator,
     async (c) => {

@@ -1,9 +1,10 @@
 import { Hono } from "hono";
 import type { AuthenticatedEnv } from "../middleware/require-auth";
 import { createCheckoutUrl, createCustomerPortalUrl } from "../lib/polar";
+import { checkoutRateLimit, portalRateLimit } from "../middleware/rate-limit";
 
 const app = new Hono<AuthenticatedEnv>()
-  .post("/checkout", async (c) => {
+  .post("/checkout", checkoutRateLimit, async (c) => {
     const userId = c.get("userId");
 
     return c.json({
@@ -13,7 +14,7 @@ const app = new Hono<AuthenticatedEnv>()
       }),
     });
   })
-  .post("/portal", async (c) => {
+  .post("/portal", portalRateLimit, async (c) => {
     const userId = c.get("userId");
 
     return c.json({

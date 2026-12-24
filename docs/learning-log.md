@@ -2,6 +2,28 @@
 
 Newest entries on top. 5–10 lines each: what I built, why, what broke, one revision question.
 
+## 24 Dec 2026 — Security hardening (pulled forward from Session 12)
+
+**Built**
+- `src/lib/rate-limit.ts`: `SlidingWindowLimiter` (per-key timestamp list; allows N per window; returns `retryAfterSeconds`; sweeps stale keys) and `DailyCap` (per-key counter resetting at UTC midnight; `retryAfterSeconds` until midnight).
+- `src/middleware/rate-limit.ts` — middleware built on `c.get("userId")`, each 429 carries `Retry-After`:
+  - `POST /chat`: 20/min per user, 100/day per user, 300/day global (two `DailyCap`s: per-user, then `"global"`).
+  - `POST /sessions`: 20/min per user; `POST /billing/checkout`: 3/hour per user; `POST /billing/portal`: 10/min per user.
+  - distinct messages for per-minute vs daily vs global limits; test helpers reset all or only window counters.
+- Input caps: session `title` trimmed, 1–200 chars; chat ≤ 100 messages and ≤ 200,000 chars of JSON (a single 1 MB request could otherwise burn a day of free token quota).
+- `src/lib/readiness.ts`: `createReadinessProbe` caches the `SELECT 1` result for 10 s → `/readyz` triggers at most ~1 DB query per 10 s.
+- Order on `/chat`: rate limit → daily per-user → daily global → credits check → validator → handler. Abuse attempts count toward limits even if they end in 402/400 (intentional).
+
+**Verified**
+- **75 tests pass** (18 new: 7 limiter/daily-cap unit, 2 readiness unit, 9 route-level), 659 `expect()` calls; typecheck + build pass; CI-like run with `.env` removed passes.
+- Route tests: 20 chat attempts → 21st is 429 with `Retry-After` (another user is unaffected); per-user daily 100 cap; shared global 300 cap across users; session-create 20/min; checkout 3/hour (mocked Polar called only 3 times); title > 200 / blank → 400; > 200k-char chat → 400; > 100 messages → 400; cached `/readyz` failure persists until reset.
+
+**Notes / limits**
+- In-memory, per instance: resets on restart and is not shared across instances (fine for one Render instance; move to Redis/Postgres when scaling).
+- Still open: credits gate race (concurrent requests can overspend), CLI BUILD-mode tools run without confirmation (user-side), npm CLI 0.1.0 predates the dependency upgrades.
+
+**Revision question:** Why are the rate limits checked *before* the credits check and validation? What breaks with two Render instances?
+
 ## 24 Dec 2026 — Session 6b: published CLI to npm (`@nirajshaha/nightcli@0.1.0`) + security audit
 
 **Built**

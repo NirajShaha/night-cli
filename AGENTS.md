@@ -40,8 +40,9 @@ Validated at boot by `src/env.ts` (parsed once in `src/config.ts`); missing/inva
 ## Endpoints (public)
 
 - `GET /healthz` — liveness: `200 { status: "ok" }`, no dependencies.
-- `GET /readyz` — readiness: `SELECT 1`; `200` ok or `503 { status: "error", checks: { database: "error" } }`.
+- `GET /readyz` — readiness: cached `SELECT 1` for 10 s; `200` ok or `503 { status: "error", checks: { database: "error" } }`.
 - Everything else: `/auth/*`, `/billing/*`, `/sessions/*`, `/chat/*`. Middleware order: request id → JSON request log → secureHeaders → 1 MB body limit → CORS (only if `CORS_ORIGIN` set). Every response has `X-Request-Id`.
+- **Abuse limits** (`src/middleware/rate-limit.ts`, in-memory per instance, 429 + `Retry-After`): `POST /chat` 20/min per user + 100/day per user + 300/day globally; `POST /sessions` 20/min; `POST /billing/checkout` 3/h; `POST /billing/portal` 10/min. Input caps: title 1–200 chars (trimmed), chat ≤ 100 messages and ≤ 200,000 chars JSON. Details and remaining gaps in `docs/security.md`.
 
 ## Rules
 
@@ -56,7 +57,7 @@ Validated at boot by `src/env.ts` (parsed once in `src/config.ts`); missing/inva
 
 - `main` is at the Session 3b + Session 1 squash merge (`4bf2185`, PR #12): free Gemini + Groq models (`gemini-3.5-flash-lite` default) and baseline CI (`ci.yml`, `typecheck`/`test`/`build`, 4 smoke tests).
 - `main` is protected: PR required (0 approvals — solo repo), `ci` check required and must be up to date, linear history, no force push/delete, enforced for admins. **Never push to `main` directly.**
-- Remaining plan sessions: 7 (revision), 8–10 (web dashboard), 11 (CD pipeline), 12 (observability + rate limits), 13 (k8s), 14 (AWS lab), 15 (publish).
+- Remaining plan sessions: 7 (revision), 8–10 (web dashboard), 11 (CD pipeline), 12 (observability + runbook; its rate-limit/budget part is now done early), 13 (k8s), 14 (AWS lab), 15 (publish).
 - Session 6b done: CLI published as **`@nirajshaha/nightcli@0.1.0`** (install `bunx @nirajshaha/nightcli`); Node runtime deps: react-router + platform OpenTUI native packages. Security audit + dependency fixes in `docs/security.md`.
-- **Known gaps (recommended next):** rate limiting / daily budgets / input caps (planned Session 12) should be pulled forward before wider sharing — anyone can sign up and get free sandbox credits, consuming free-tier AI quota and Neon compute (no paid keys on Render). CLI BUILD-mode tools execute without confirmation (documented in README + security.md).
-- Next session: **Security hardening (pull-forward from Session 12)** — in-memory sliding-window limits (`/chat`, `/billing/checkout`, `POST /sessions`), per-user daily + global daily chat caps, title/message caps, `/readyz` cache, tests; then Session 7 revision.
+- **Security hardening done (S12a):** in-memory rate limits (chat 20/min, 100/day/user, 300/day global; sessions 20/min; checkout 3/h; portal 10/min), input caps (title ≤ 200, chat ≤ 100 msgs / 200k chars), `/readyz` cached 10 s; **75 tests**; limits documented in `docs/security.md` (still in-memory single instance; credits race and CLI tool-approval remain documented gaps).
+- Next session: **Session 7 — revision day** (re-read notes, answer revision questions, fix anything flaky without new features), then Session 8 (Next.js dashboard scaffold).

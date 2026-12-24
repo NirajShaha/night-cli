@@ -8,6 +8,7 @@ import { db } from "@nightcli/database/client";
 
 import { parseCorsOrigins } from "./env";
 import { log, serializeError } from "./lib/logger";
+import { createReadinessProbe } from "./lib/readiness";
 import { requestIdMiddleware } from "./middleware/request-id";
 import { requestLogger } from "./middleware/request-logger";
 import { requireAuth } from "./middleware/require-auth";
@@ -19,6 +20,14 @@ import type { AppEnv } from "./types";
 
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MB
 const corsOrigins = parseCorsOrigins(env.CORS_ORIGIN);
+
+// Cached for 10 s so public /readyz calls cannot hammer the database.
+export const readinessProbe = createReadinessProbe(
+  async () => {
+    await db.$queryRaw`SELECT 1`;
+  },
+  { ttlMs: 10_000 },
+);
 
 export const app = new Hono<AppEnv>();
 
@@ -54,16 +63,15 @@ app.get("/healthz", (c) => c.json({ status: "ok" }));
 
 // Readiness: can we serve real traffic? For now that means the database answers.
 app.get("/readyz", async (c) => {
-  try {
-    await db.$queryRaw`SELECT 1`;
-    return c.json({ status: "ok", checks: { database: "ok" } });
-  } catch (error) {
+  const result = await readinessProbe.run();
+  if (!result.ok) {
     log("error", "readiness_failed", {
       requestId: c.get("requestId"),
-      error: serializeError(error),
+      error: serializeError(result.error),
     });
     return c.json({ status: "error", checks: { database: "error" } }, 503);
   }
+  return c.json({ status: "ok", checks: { database: "ok" } });
 });
 
 app.onError((error, c) => {

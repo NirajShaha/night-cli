@@ -6,7 +6,7 @@ Scope: published CLI package `@nirajshaha/nightcli@0.1.0`, live API at <https://
 
 - **No secrets exposed.** Package contents, git history and API checks are clean.
 - **Dependencies:** `bun audit` found 82 advisories (2 critical, 29 high) — 71 fixed with in-range upgrades. One **low** production advisory remains (pinned by the AI SDK); the rest are dev-only Prisma CLI tooling.
-- **The main remaining risk is resource abuse, not data breach.** Rate limiting is **not implemented yet** (planned for Session 12). Anyone can sign up (Clerk dev, ≤100 users) and "buy" 1000 credits with the Polar sandbox test card — spending **our free-tier Gemini/Groq quota and Neon compute**. There are **no paid AI keys on Render**, so the bill exposure is ₹0; worst case is degraded demo until quotas reset.
+- **Resource-abuse protections added 24 Dec 2026:** per-user rate limits (chat 20/min, session-create 20/min, checkout 3/hour, portal 10/min), per-user daily chat cap (100) + global daily chat cap (300), input caps (title ≤ 200 chars, chat ≤ 100 messages and ≤ 200,000 chars of JSON), and a 10 s cache on `/readyz`. Limits are **in-memory** (single Render instance; reset on restart) — see §5. There are **no paid AI keys on Render**, so bill exposure is ₹0.
 
 ## 1. Secrets & published package
 
@@ -71,25 +71,39 @@ After the upgrade: `bun run typecheck`, **57 tests**, `bun run build` all pass.
 
 ## 5. Resource-abuse threat model — "can someone use our resources?"
 
-**No paid keys on Render** (OpenAI/Anthropic keys are local-only). What an attacker can still consume:
+**No paid keys on Render** (OpenAI/Anthropic keys are local-only). What an attacker can still consume, and what now bounds it:
 
-| Resource | How | Bounded by |
+| Resource | How | Bounded by now |
 |---|---|---|
-| Gemini + Groq free-tier quota (server keys) | Sign up (open Clerk dev instance), `/upgrade` with sandbox test card `4242…` → 1000 fake credits → chat repeatedly | Provider free-tier RPM/RPD; currently **no app rate limit** |
-| Neon compute (100 CU-hours/month free) | Many `/sessions`, `/chat`, or `/readyz` calls | Neon quota; `/readyz` is public and uncached |
-| Render free instance (750 h/month) | Requests keep it awake | Free instance CPU/RAM; sleeps when idle |
-| Polar sandbox org | Unlimited test checkouts | Sandbox only — no real money |
+| Gemini + Groq free-tier quota (server keys) | Sign up (open Clerk dev instance), `/upgrade` with sandbox test card `4242…` → 1000 fake credits → chat | **Chat: 20/min per user, 100/day per user, 300/day globally**; provider free-tier RPM/RPD |
+| Polar sandbox API noise | Spamming `/billing/checkout` / `/billing/portal` | **Checkout: 3/hour per user; portal: 10/min per user** |
+| Neon compute (100 CU-hours/month free) | Many `/sessions`, `/chat`, `/readyz` calls | **`POST /sessions`: 20/min per user; `/readyz` result cached 10 s** |
+| Render free instance (750 h/month) | Requests keep it awake | Free instance CPU/RAM; sleeps when idle; auth required for API work |
+| Polar sandbox org | Unlimited test checkouts | Sandbox only — no real money; checkout rate-limited |
 | Clerk dev instance | Open signups | 100-user cap |
 
-**Gaps to close (recommended: pull the Session 12 protections forward):**
+**Implemented (24 Dec 2026) — `src/lib/rate-limit.ts`, `src/middleware/rate-limit.ts`, `src/lib/readiness.ts`:**
 
-1. **Rate limits** — per-user sliding window: `/chat` ~10–20/min, `/billing/checkout` ~3/hour, `POST /sessions` ~20/min; optional IP-based limit for `/readyz`. Single Render instance → in-memory Map is enough for the demo (document the limitation).
-2. **Daily budgets** — per-user daily message/token cap + a global daily chat cap to protect the shared free-tier AI quota.
-3. **Input caps** — `title` max length (~200 chars), messages count/char cap (body limit is only 1 MB); also caps token cost per request.
-4. **Credits gate race** — `requireCreditsBalance` only checks balance > 0 at start; concurrent requests can overspend. Rate limits reduce this; a proper fix reserves credits before streaming.
-5. **`/readyz` caching** — cache the `SELECT 1` result for ~10 s to prevent DB-load spam.
-6. **CLI-side risk (for the user running it, not the server):** in **BUILD** mode, model tool calls execute automatically (`onToolCall` → `executeLocalTool`) with **no confirmation prompt**. `bash` runs `bash -c` with the user's permissions inside the project folder (no sandbox); file tools block `..` paths lexically, but symlinks or bash can escape. Recommendation: add an approval prompt for `bash`/write tools (or default to Plan mode); README already warns to use a trusted folder.
-7. **CI gates** — run `gitleaks` (with `.gitleaks.toml`) and `bun audit --production` in CI (Session 11); enable GitHub Dependabot alerts.
+| Endpoint | Limit | Over-limit response |
+|---|---|---|
+| `POST /chat` | 20/min per user · 100/day per user · 300/day globally (UTC day) | `429` + `Retry-After` (seconds) |
+| `POST /sessions` | 20/min per user | `429` + `Retry-After` |
+| `POST /billing/checkout` | 3/hour per user | `429` + `Retry-After` |
+| `POST /billing/portal` | 10/min per user | `429` + `Retry-After` |
+| `POST /sessions` title | 1–200 chars after trim | `400` |
+| `POST /chat` payload | ≤ 100 messages and ≤ 200,000 chars of JSON | `400` |
+| `GET /readyz` | result cached 10 s (1 DB query per 10 s max) | — |
+
+Tests: `rate-limit.test.ts`, `readiness.test.ts`, and route-level tests in `app.test.ts` (429 + `Retry-After`, per-user/global caps, title/message caps, cached readiness) — **75 tests total**.
+
+**Remaining notes / limitations:**
+
+1. **In-memory, single instance.** Counters reset on restart and are not shared across instances. Fine for one free Render instance; move to Redis/Postgres if you scale horizontally or need persistent budgets.
+2. **Credits gate race** — `requireCreditsBalance` only checks balance > 0 at start; concurrent requests can overspend. Rate limits reduce this; a proper fix reserves credits before streaming.
+3. **Order matters:** `/chat` rate limits run **before** the credits check and body validation, so invalid or `402` attempts still consume the caller's minute/day quota. This is intentional (anti-abuse) and documented here.
+4. **CLI-side risk (for the user running it, not the server):** in **BUILD** mode, model tool calls execute automatically (`onToolCall` → `executeLocalTool`) with **no confirmation prompt**. `bash` runs `bash -c` with the user's permissions inside the project folder (no sandbox); file tools block `..` paths lexically, but symlinks or bash can escape. Recommendation: run the CLI in a project folder you trust or use Plan mode; an approval prompt for `bash`/write tools is a good future improvement (README warns about this).
+5. **CI gates (Session 11)** — run `gitleaks` (with `.gitleaks.toml`) and `bun audit --production` in CI; enable GitHub Dependabot alerts.
+6. The published CLI `0.1.0` was built before the dependency upgrade (bundles old `zod`/`react-router`); the server is patched. Republish as `0.1.1` when convenient.
 
 ## 6. Rotation / incident checklist
 
