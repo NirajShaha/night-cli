@@ -9,7 +9,7 @@
     "@types/bun": "latest"
   },
   "dependencies": {
-    "ai": "^6.0.184",
+    "ai": "^7.1.17",
     "zod": "^4.4.3"
   },
   "version": "0.0.0"
