@@ -2,6 +2,30 @@
 
 Newest entries on top. 5–10 lines each: what I built, why, what broke, one revision question.
 
+## 25 Dec 2026 — Session 12: observability + runbook
+
+**Built**
+- Server Sentry: `@sentry/bun@11.29.0` + `lib/sentry.ts` (`buildSentryOptions`, `initSentry`, `captureException`). Optional `SENTRY_DSN` / `SENTRY_ENVIRONMENT` in the env schema; release = `RENDER_GIT_COMMIT` (or local `SENTRY_RELEASE`), environment `production`/`development`, errors only (`tracesSampleRate: 0`, `sendDefaultPii: false`). Captures wired in `index.ts` (`onError` unhandled), `chat.ts` (provider stream failure, usage unavailable, credits calculation, Polar usage ingest) and `billing.ts` (balance fetch) with safe context: `request_id`, user id, `area`/`model` tags, session/message ids — no prompts, tokens or emails.
+- `GET /version` now includes `monitoring: { sentry: boolean }` so a deploy can be verified as Sentry-enabled without exposing the DSN.
+- Sentry org `nightcli` + project **`nightcli-api`** (created via GitHub login, renamed from `bun`); DSN added to Render env only (write-only ingest key, not in git); local verification event received as `BUN-1`.
+- UptimeRobot connected via GitHub: two HTTP monitors, 5-minute checks, email alerts — `https://nightcli-api-niraj.onrender.com/healthz` and `https://nightcli-web.vercel.app`.
+- `docs/runbook.md` written: service map, health commands, deploy flow, rollback (Vercel/Render/git revert/Neon branch), secret-rotation table (Clerk, Polar, Gemini/Groq, Neon, deploy hook, Sentry DSN, Vercel), logs & monitoring, incident checklist, known limits.
+- Docs/env: `docs/deploy.md` (Render env table + Observability section + troubleshooting), `docs/security.md` (error-reporting bullet), `.env.example` observability vars; **93 tests** (4 new sentry tests + `/version` shape).
+
+**Verified**
+- Local: `bun run test` 93 pass, typecheck OK, `bun run build:server` (9.89 MB bundle), `bun audit --production --audit-level=high` passes (1 low prod below threshold), Docker build OK + Trivy scan exits 0.
+- Sentry: local `captureException` with the project DSN flushed and appeared in Sentry Issues (`BUN-1`, project `nightcli-api`).
+- UptimeRobot: API monitor **HTTP Up** (5 min, 1 of 50 monitors used), web monitor created for `https://nightcli-web.vercel.app` with email alerts enabled.
+- Deployed via CD: merge → CI + Deploy green → GHCR image + Render deploy hook → live `/version` shows the merge SHA with `monitoring.sentry: true`.
+
+**Broke / surprises**
+- Sentry's GitHub sign-up redirected to GitHub's OAuth page where the Authorize button looked enabled but was `disabled` until a reload completed the flow; then created the org (`nightcli`) through the onboarding form.
+- UptimeRobot's sign-up keeps Register/Google/GitHub buttons disabled until "Website to monitor" has a valid URL; the first GitHub OAuth attempt returned `access_denied` (state race) and a retry worked.
+- Sentry SDK grew the server bundle from ~8.7 MB to 9.89 MB (still fine); no native issues and Trivy stays clean.
+- Sentry browser SDK is intentionally skipped (plan says server-only is enough); web build/runtime errors stay in Vercel logs. `/version` stays tiny and safe (commit SHA + boolean).
+
+**Revision question:** Why is Sentry's `release` set from `RENDER_GIT_COMMIT`, and why does `/version` expose `monitoring.sentry`? What do you check first if UptimeRobot emails that the API is down?
+
 ## 25 Dec 2026 — Session 11: CD pipeline (GHCR image by SHA → Render deploy hook → smoke tests)
 
 **Built**

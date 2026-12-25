@@ -8,6 +8,7 @@ import {
   getAvailableCreditsBalance,
 } from "../lib/polar";
 import { log, serializeError } from "../lib/logger";
+import { captureException } from "../lib/sentry";
 import {
   balanceRateLimit,
   checkoutRateLimit,
@@ -67,6 +68,11 @@ const app = new Hono<AuthenticatedEnv>()
         requestId: c.get("requestId"),
         userId,
         error: serializeError(error),
+      });
+      captureException(error, {
+        requestId: c.get("requestId"),
+        userId,
+        tags: { area: "polar_balance" },
       });
       return c.json({ error: "Unable to fetch credits balance right now." }, 503);
     }

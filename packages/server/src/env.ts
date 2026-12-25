@@ -28,6 +28,10 @@ export const envSchema = z.object({
 
   // Comma-separated browser origins allowed to call the API (the web dashboard).
   CORS_ORIGIN: z.string().optional(),
+
+  // Optional observability: Sentry for API errors (release = Render git SHA).
+  SENTRY_DSN: z.string().optional(),
+  SENTRY_ENVIRONMENT: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
