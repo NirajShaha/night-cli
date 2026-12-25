@@ -27,17 +27,18 @@ const listSessionsQuerySchema = z.object({
 });
 
 type SessionMessage = {
-  metadata?: { model?: unknown; mode?: unknown };
+  metadata?: { model?: unknown; mode?: unknown; credits?: unknown };
 };
 
 /** Small summary fields derived from the stored AI SDK UIMessages. */
 function summarizeMessages(messages: unknown) {
   if (!Array.isArray(messages)) {
-    return { messageCount: 0, model: null, mode: null };
+    return { messageCount: 0, model: null, mode: null, creditsUsed: 0 };
   }
 
   let model: string | null = null;
   let mode: string | null = null;
+  let creditsUsed = 0;
 
   for (const message of messages as SessionMessage[]) {
     if (typeof message?.metadata?.model === "string") {
@@ -46,9 +47,13 @@ function summarizeMessages(messages: unknown) {
     if (typeof message?.metadata?.mode === "string") {
       mode = message.metadata.mode;
     }
+    const credits = message?.metadata?.credits;
+    if (typeof credits === "number" && Number.isFinite(credits) && credits > 0) {
+      creditsUsed += credits;
+    }
   }
 
-  return { messageCount: messages.length, model, mode };
+  return { messageCount: messages.length, model, mode, creditsUsed };
 }
 
 const app = new Hono<AuthenticatedEnv>()

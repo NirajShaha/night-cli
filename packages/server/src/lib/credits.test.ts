@@ -54,6 +54,16 @@ describe("calculateCreditsForUsage", () => {
     expect(result).toEqual({ credits: 0 });
   });
 
+  test("exact charges are not bumped by floating-point noise", () => {
+    // 100k input ($0.03) + 100k output ($0.25) = $0.28 → 28 credits, not 29.
+    const result = calculateCreditsForUsage({
+      provider: "google",
+      model: "gemini-3.5-flash-lite",
+      usage: usage(100_000, 100_000),
+    });
+    expect(result).toEqual({ credits: 28 });
+  });
+
   test("Gemini 3.5 Flash-Lite pricing (new google provider)", () => {
     // $0.30 input + $2.50 output per 1M tokens = $2.80 → 280 credits
     const result = calculateCreditsForUsage({

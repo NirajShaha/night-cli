@@ -86,7 +86,10 @@ function convertUsdToCredits(estimatedCostUsd: number) {
 
   // If a request costs any non-zero amount, charge at least 1 credit, then
   // round up so partial credits always become a whole credit.
-  return Math.max(1, Math.ceil(estimatedCostUsd / USD_PER_CREDIT));
+  // Round to 6 decimals first so float noise (0.28 / 0.01 = 28.000000000000004)
+  // does not bump an exact charge up by one credit.
+  const credits = Number((estimatedCostUsd / USD_PER_CREDIT).toFixed(6));
+  return Math.max(1, Math.ceil(credits));
 }
 
 export function calculateCreditsForUsage({
