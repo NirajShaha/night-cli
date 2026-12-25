@@ -47,6 +47,81 @@ import {
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const pattern = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+  let lastIndex = 0;
+  let index = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index));
+    const token = match[0];
+    if (token.startsWith("**") && token.endsWith("**")) {
+      nodes.push(
+        <strong
+          key={`${keyPrefix}-b${index++}`}
+          className="font-semibold text-foreground"
+        >
+          {token.slice(2, -2)}
+        </strong>,
+      );
+    } else if (token.startsWith("`") && token.endsWith("`")) {
+      nodes.push(
+        <code
+          key={`${keyPrefix}-c${index++}`}
+          className="rounded bg-muted px-1 py-0.5 font-mono text-[12px] text-foreground/90"
+        >
+          {token.slice(1, -1)}
+        </code>,
+      );
+    }
+    lastIndex = pattern.lastIndex;
+  }
+  if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
+  return nodes;
+}
+
+/** Minimal Markdown for transcripts: bold, inline code, bullets, headings. */
+function RichText({ text }: { text: string }) {
+  return (
+    <div className="space-y-1.5 text-[13px] leading-relaxed text-foreground/90">
+      {text.split("\n").map((line, lineIndex) => {
+        const trimmed = line.trim();
+        if (!trimmed) return null;
+        if (/^[-*]\s+/.test(trimmed)) {
+          return (
+            <p key={lineIndex} className="flex gap-2 pl-1">
+              <span className="select-none text-muted-foreground">•</span>
+              <span className="min-w-0 break-words">
+                {renderInline(
+                  trimmed.replace(/^[-*]\s+/, ""),
+                  `l${lineIndex}`,
+                )}
+              </span>
+            </p>
+          );
+        }
+        if (/^#{1,4}\s+/.test(trimmed)) {
+          return (
+            <p key={lineIndex} className="font-semibold text-foreground">
+              {renderInline(
+                trimmed.replace(/^#{1,4}\s+/, ""),
+                `l${lineIndex}`,
+              )}
+            </p>
+          );
+        }
+        return (
+          <p key={lineIndex} className="break-words">
+            {renderInline(line, `l${lineIndex}`)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 function toolNameFor(part: MessagePart) {
   if (part.type === "dynamic-tool") return part.toolName ?? "tool";
   if (typeof part.type === "string" && part.type.startsWith("tool-")) {
@@ -211,12 +286,7 @@ function MessageBubble({ message }: { message: StoredMessage }) {
                 );
               }
               return (
-                <p
-                  key={index}
-                  className="text-[13px] leading-relaxed break-words whitespace-pre-wrap text-foreground/90"
-                >
-                  {part.text}
-                </p>
+                <RichText key={index} text={part.text ?? ""} />
               );
             })}
           </div>
