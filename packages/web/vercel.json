@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "installCommand": "cd ../.. && DATABASE_URL=postgresql://vercel:vercel@localhost:5432/vercel bun install --frozen-lockfile",
+  "installCommand": "cd ../.. && DATABASE_URL=postgresql://vercel:vercel@localhost:5432/vercel bunx bun@1.5.0 install --frozen-lockfile",
   "buildCommand": "bun run build"
 }
