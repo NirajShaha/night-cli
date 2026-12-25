@@ -36,8 +36,16 @@ bun run --cwd packages/web dev   # http://localhost:3001
 
 ## Media assets
 
-- `public/walkthrough-poster.jpg` — landing page video thumbnail (1600×900)
-- `public/walkthrough.mp4` — short silent walkthrough shown in the landing page video dialog
+- `public/walkthrough-poster.jpg` — landing page video thumbnail (1600×900), captured from the live production dashboard
+- `public/walkthrough.mp4` — 33 s silent walkthrough recorded on the live production site (landing → Overview → Sessions → transcript → Credits & Billing), 1280×720 H.264, no sound
+
+## Deploy (Vercel)
+
+- Production: **https://nightcli-web.vercel.app** — project `nightcli-web`, Git integration on `main`, Root Directory `packages/web` (keep *Include source files outside the Root Directory* enabled).
+- `vercel.json` pins the install to Bun 1.5.0 from the repo root (`bunx bun@1.5.0 install --frozen-lockfile`) because Vercel's build container ships an older Bun that rejects the lockfile; a dummy `DATABASE_URL` is only for the server workspace's `prisma generate` postinstall.
+- Env vars (Production + Preview): `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` (server-only), `NEXT_PUBLIC_API_URL=https://nightcli-api-niraj.onrender.com`, `NEXT_PUBLIC_APP_URL=https://nightcli-web.vercel.app`, `NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in`, `NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up`, `NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/dashboard`, `NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL=/dashboard`. `NEXT_PUBLIC_*` changes need a redeploy.
+- Render must set `CORS_ORIGIN=https://nightcli-web.vercel.app` so the browser can call the API; `/billing/success` then links back to `/dashboard/billing`.
+- Full runbook, troubleshooting and the verified production journey: [`../../docs/deploy.md`](../../docs/deploy.md); architecture decisions: [`../../docs/adr/`](../../docs/adr/).
 
 ## Auth model
 

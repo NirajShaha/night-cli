@@ -2,6 +2,34 @@
 
 Newest entries on top. 5–10 lines each: what I built, why, what broke, one revision question.
 
+## 25 Dec 2026 — Session 10: deploy web to Vercel + close the live loop
+
+**Built**
+- Vercel Hobby project `nightcli-web` → **https://nightcli-web.vercel.app** (Git integration on `main`, Root Directory `packages/web`, 8 env vars for Production + Preview, server-only `CLERK_SECRET_KEY`).
+- `packages/web/vercel.json`: install `cd ../.. && DATABASE_URL=…dummy bunx bun@1.5.0 install --frozen-lockfile`, build `bun run build` — Vercel's container Bun 1.3.14 rejected the Bun 1.5.0 lockfile; pinning matches local dev and CI.
+- Render `CORS_ORIGIN=https://nightcli-web.vercel.app` + redeploy; `/billing/success` now returns a branded HTML "Payment complete" page with a **Back to NightCLI dashboard** link when `CORS_ORIGIN` is set (plain text otherwise).
+- Live-run polish: Billing claimed "1 credit = $0.01" and showed a dollar balance while the Polar sandbox pack is 1,000 credits for a $20 test charge → credits presented as a usage unit (~$0.01 of model usage), pack/test-card details in the buying steps, removed `creditsToUsd`; transcripts render basic Markdown (bold, inline code, bullets, headings) with a dependency-free formatter.
+- Re-recorded the landing walkthrough on the live production site (Playwright with a Clerk sign-in ticket for the synthetic test user: landing → Overview → Sessions → transcript → Credits & Billing) → `public/walkthrough.mp4` (33 s, 1280×720 H.264, 419 KB) + live-dashboard poster (1600×900); label 0:33.
+- Screenshots saved in `docs/screenshots/` (landing, dashboard, sessions, session-transcript, billing, settings, polar-checkout, mobile dashboard/sessions/transcript).
+- Docs: ADR-001 (keep Bun/Hono + Next.js dashboard), ADR-002 (deploy topology), `docs/deploy.md` (Vercel settings/env/CORS/production journey/troubleshooting), web README deploy section.
+
+**Verified (live production)**
+- Vercel deploy of `f0ad059` Ready in 33 s; `/` 200, `/preview` 404, `/dashboard*` 307 → `/sign-in?redirect_url=…`; `og:url` = Vercel URL; all 8 env var names present for Production + Preview.
+- Real-browser sign-up (Clerk + Turnstile) → `/dashboard`; after Render `CORS_ORIGIN`: Overview, Sessions, Billing, Settings load real data with **zero console errors**.
+- Render CORS: preflight `OPTIONS /billing/balance` from Vercel origin → `204` + `access-control-allow-origin: https://nightcli-web.vercel.app` + `allow-headers: Content-Type,Authorization,X-Request-Id`; evil origin gets no ACAO; `/healthz` + `/readyz` 200.
+- Polar sandbox: checkout "1000 credits $20" → test card 4242 4242 4242 4242 + US billing address → `/billing/success` ("Payment complete · NightCLI") → balance **1000**. Checkout rate limit (3/h/user) was hit during testing (429 guard works); reused an unused checkout URL. Polar rejects `example.com` email domains.
+- Chat on production (Clerk session token, `gemini-3.5-flash-lite`): streamed "pong"; saved reply has UUID id, usage 929 in / 1 out, **credits 1**; balance 1000 → 999; `GET /sessions` shows `creditsUsed: 1`; transcript page shows model, Build, 1 credit, 1.2 s, 930 tokens. Seeded 3 more chats → 4 sessions, 996 credits; UI shows all of it.
+- Billing portal `POST /billing/portal` → Polar portal URL (200); unauthenticated `/dashboard` 307 → sign-in. CI green on PRs #25–#28; local tests 88 pass.
+
+**Broke / surprises**
+- Vercel container ships Bun **1.3.14**; `bun install --frozen-lockfile` on a Bun 1.5.0 lockfile fails "lockfile had changes, but lockfile is frozen" → `bunx bun@1.5.0 install --frozen-lockfile` in `vercel.json`; also needs a dummy `DATABASE_URL` for the server workspace `postinstall` (`prisma generate`).
+- Polar charges **$20 for 1,000 credits** (test money), contradicting our "1 credit = $0.01" copy — fixed wording and removed the misleading dollar conversion.
+- Polar checkout rejected the Clerk test email (`example.com` domain) and required a full US billing address before accepting the test card.
+- Real model replies contain Markdown — rendered raw at first; added a small inline formatter.
+- Clerk dev sign-up has Cloudflare Turnstile: headless Playwright hung on it, the real browser passed; a Clerk Backend API sign-in ticket got headless Playwright into the dashboard for screenshots/video (first load after the ticket raced to 401, reload worked). Backend session tokens expire ~60 s, so mint a fresh one per API batch.
+
+**Revision question:** Why does the dashboard call the API directly from the browser instead of through Next.js server code, and what has to be true on Render for that to work?
+
 ## 25 Dec 2026 — Session 9: full dashboard screens + per-reply credit recording
 
 **Built**
