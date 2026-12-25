@@ -11,7 +11,7 @@
     "postinstall": "bun run --cwd ../database db:generate"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^3.0.68",
+    "@ai-sdk/anthropic": "^4.0.127",
     "@ai-sdk/google": "^3",
     "@ai-sdk/groq": "^3",
     "@ai-sdk/openai": "^3.0.52",
