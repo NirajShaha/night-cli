@@ -591,10 +591,14 @@ describe("billing routes", () => {
     expect(polarState.portalCalls[0]!.requestUrl.endsWith("/billing/portal")).toBe(true);
   });
 
-  test("GET /billing/success is public and returns the confirmation text", async () => {
+  test("GET /billing/success is public and links back to the dashboard when CORS_ORIGIN is set", async () => {
     const res = await makeRequest("/billing/success");
     expect(res.status).toBe(200);
-    expect(await res.text()).toBe("Done. You can close this tab and return to Nightcli.");
+    expect(res.headers.get("content-type")).toContain("text/html");
+    const html = await res.text();
+    expect(html).toContain("Payment complete");
+    expect(html).toContain('href="https://dashboard.test/dashboard/billing"');
+    expect(html).toContain('name="robots" content="noindex"');
   });
 });
 
