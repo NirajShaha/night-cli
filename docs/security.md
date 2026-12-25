@@ -93,12 +93,12 @@ After the upgrade: `bun run typecheck`, **57 tests**, `bun run build` all pass.
 | `POST /billing/checkout` | 3/hour per user | `429` + `Retry-After` |
 | `POST /billing/portal` | 10/min per user | `429` + `Retry-After` |
 | `GET /billing/balance` | 60/min per user (each call queries Polar) | `429` + `Retry-After` |
-| `GET /sessions` | `limit` 1–100 (default 50), `offset` 0–10000; summaries only (no message content) | `400` |
+| `GET /sessions` | `limit` 1–100 (default 50), `offset` 0–10000; summaries only (no message content), each includes `creditsUsed` | `400` |
 | `POST /sessions` title | 1–200 chars after trim | `400` |
 | `POST /chat` payload | ≤ 100 messages and ≤ 200,000 chars of JSON | `400` |
 | `GET /readyz` | result cached 10 s (1 DB query per 10 s max) | — |
 
-Tests: `rate-limit.test.ts`, `readiness.test.ts`, and route-level tests in `app.test.ts` (429 + `Retry-After`, per-user/global caps, title/message caps, cached readiness, balance, model availability, callback relay) — **85 tests total**.
+Tests: `rate-limit.test.ts`, `readiness.test.ts`, and route-level tests in `app.test.ts` (429 + `Retry-After`, per-user/global caps, title/message caps, cached readiness, balance, model availability, callback relay, per-reply usage/credit persistence, credits float rounding) — **88 tests total**.
 
 **Remaining notes / limitations:**
 
@@ -108,7 +108,7 @@ Tests: `rate-limit.test.ts`, `readiness.test.ts`, and route-level tests in `app.
 4. **CLI-side risk (for the user running it, not the server):** in **BUILD** mode, model tool calls execute automatically (`onToolCall` → `executeLocalTool`) with **no confirmation prompt**. `bash` runs `bash -c` with the user's permissions inside the project folder (no sandbox); file tools block `..` paths lexically, but symlinks or bash can escape. Recommendation: run the CLI in a project folder you trust or use Plan mode; an approval prompt for `bash`/write tools is a good future improvement (README warns about this).
 5. **CI gates (Session 11)** — run `gitleaks` (with `.gitleaks.toml`) and `bun audit --production` in CI; enable GitHub Dependabot alerts.
 6. The published CLI `0.1.0` was built before the dependency upgrade (bundles old `zod`/`react-router`); the server is patched. Republish as `0.1.1` when convenient.
-7. **Dashboard specifics (25 Dec 2026):** the browser sends a Clerk **session token**; `CORS_ORIGIN` on Render must be set to the deployed web origin in Session 10 before the browser can read API responses. `GET /sessions` and `GET /billing/balance` are not rate-limited globally beyond per-user limits; they return metadata only (session summaries without message text).
+7. **Dashboard specifics (25 Dec 2026):** the browser sends a Clerk **session token**; `CORS_ORIGIN` on Render must be set to the deployed web origin in Session 10 before the browser can read API responses. `GET /sessions` and `GET /billing/balance` are not rate-limited globally beyond per-user limits; they return metadata only (session summaries without message text). `GET /sessions/:id` returns the caller's own messages (owner-scoped as before). Per-reply `usage` and `credits` are computed **server-side** from provider usage and saved in the assistant message metadata — the browser never sends or chooses credit values. Session 9 (25 Dec 2026): these dashboard screens are built; signed-in flow against Render is verified in Session 10.
 
 ## 6. Rotation / incident checklist
 

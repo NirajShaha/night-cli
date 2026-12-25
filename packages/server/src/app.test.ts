@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import * as actualAi from "ai";
 import {
   LIMITS,
   resetRateLimits,
@@ -84,6 +85,20 @@ const fakeDb = {
       sessions.push(row);
       return row;
     },
+    update: async (args: any) => {
+      const index = sessions.findIndex(
+        (s) => s.id === args?.where?.id && s.userId === args?.where?.userId,
+      );
+      const existing = sessions[index];
+      if (!existing) throw new Error("Session not found");
+      const updated: FakeSession = {
+        ...existing,
+        messages: args.data.messages,
+        updatedAt: new Date(),
+      };
+      sessions[index] = updated;
+      return updated;
+    },
   },
 };
 
@@ -94,6 +109,25 @@ const polarState = {
   portalUrl: "https://polar.test/portal/abc",
   checkoutCalls: [] as Array<{ customerExternalId: string; requestUrl: string }>,
   portalCalls: [] as Array<{ customerExternalId: string; requestUrl: string }>,
+  ingestCalls: [] as Array<{
+    externalCustomerId: string;
+    eventId: string;
+    credits: number;
+  }>,
+};
+
+// Fake streaming result: `toUIMessageStreamResponse` runs the route's
+// onFinish callback (what the real AI SDK does after the stream ends) so the
+// test covers persistence + usage ingestion end-to-end.
+const chatState = {
+  responseId: "assistant_reply_1",
+  replyText: "The middleware now verifies session tokens.",
+  usage: {
+    inputTokens: 100_000,
+    outputTokens: 100_000,
+    totalTokens: 200_000,
+  } as Record<string, unknown>,
+  failUsage: false,
 };
 
 mock.module("@nightcli/database/client", () => ({ db: fakeDb }));
@@ -111,7 +145,52 @@ mock.module("./lib/polar", () => ({
     polarState.portalCalls.push(params);
     return polarState.portalUrl;
   },
-  ingestAiUsage: async () => {},
+  ingestAiUsage: async (params: {
+    externalCustomerId: string;
+    eventId: string;
+    credits: number;
+  }) => {
+    polarState.ingestCalls.push(params);
+  },
+}));
+
+mock.module("ai", () => ({
+  ...actualAi,
+  streamText: () => ({
+    totalUsage: chatState.failUsage
+      ? Promise.reject(new Error("usage unavailable"))
+      : Promise.resolve(chatState.usage),
+    toUIMessageStreamResponse(uiOptions: any) {
+      const startMetadata = uiOptions.messageMetadata?.({ part: { type: "start" } }) ?? {};
+      const finishMetadata = uiOptions.messageMetadata?.({ part: { type: "finish" } }) ?? {};
+      const responseMessage = {
+        id: chatState.responseId,
+        role: "assistant",
+        parts: [{ type: "text", text: chatState.replyText }],
+        metadata: { ...startMetadata, ...finishMetadata },
+      };
+      const messages = [...(uiOptions.originalMessages ?? []), responseMessage];
+      const stream = new ReadableStream({
+        async start(controller) {
+          try {
+            await uiOptions.onFinish({
+              isAborted: false,
+              messages,
+              responseMessage,
+            });
+            controller.enqueue(new TextEncoder().encode("stream-ok"));
+            controller.close();
+          } catch (error) {
+            controller.error(error);
+          }
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "content-type": "text/plain" },
+      });
+    },
+  }),
 }));
 
 // Stand-in for Clerk: `Bearer user_<n>-token` maps to `user_<n>`; everything
@@ -178,6 +257,9 @@ beforeEach(() => {
   polarState.failBalanceCheck = false;
   polarState.checkoutCalls = [];
   polarState.portalCalls = [];
+  polarState.ingestCalls = [];
+  chatState.responseId = "assistant_reply_1";
+  chatState.failUsage = false;
   resetRateLimits();
   readinessProbe.reset();
 });
@@ -249,6 +331,7 @@ describe("GET /sessions", () => {
         messageCount: 0,
         model: null,
         mode: null,
+        creditsUsed: 0,
       },
       {
         id: "s_old",
@@ -258,18 +341,30 @@ describe("GET /sessions", () => {
         messageCount: 1,
         model: null,
         mode: null,
+        creditsUsed: 0,
       },
     ]);
   });
 
-  test("derives model, mode and message count; supports limit/offset", async () => {
+  test("derives model, mode, message count and credits used; supports limit/offset", async () => {
     addSession({
       id: "s_1",
       userId: "user_1",
       title: "First",
       createdAt: new Date("2026-12-01T10:00:00.000Z"),
       messages: [
-        { id: "m1", role: "user", parts: [], metadata: { mode: "BUILD", model: "gemini-3.5-flash-lite" } },
+        {
+          id: "m1",
+          role: "assistant",
+          parts: [],
+          metadata: { mode: "BUILD", model: "gemini-3.5-flash-lite", credits: "not-a-number" },
+        },
+        {
+          id: "m2",
+          role: "assistant",
+          parts: [],
+          metadata: { mode: "BUILD", model: "gemini-3.5-flash-lite", credits: -3 },
+        },
       ],
     });
     addSession({
@@ -279,7 +374,18 @@ describe("GET /sessions", () => {
       createdAt: new Date("2026-12-02T10:00:00.000Z"),
       messages: [
         { id: "m1", role: "user", parts: [], metadata: { mode: "PLAN", model: "openai/gpt-oss-120b" } },
-        { id: "m2", role: "assistant", parts: [], metadata: { mode: "PLAN", model: "openai/gpt-oss-120b" } },
+        {
+          id: "m2",
+          role: "assistant",
+          parts: [],
+          metadata: { mode: "PLAN", model: "openai/gpt-oss-120b", credits: 5 },
+        },
+        {
+          id: "m3",
+          role: "assistant",
+          parts: [],
+          metadata: { mode: "PLAN", model: "openai/gpt-oss-120b", credits: 2 },
+        },
       ],
     });
     addSession({
@@ -297,9 +403,10 @@ describe("GET /sessions", () => {
         title: "Second",
         createdAt: "2026-12-02T10:00:00.000Z",
         updatedAt: "2026-12-02T10:00:00.000Z",
-        messageCount: 2,
+        messageCount: 3,
         model: "openai/gpt-oss-120b",
         mode: "PLAN",
+        creditsUsed: 7,
       },
     ]);
 
@@ -309,6 +416,21 @@ describe("GET /sessions", () => {
 
     const nonNumeric = await makeRequest("/sessions?offset=abc", { token: "user_1-token" });
     expect(nonNumeric.status).toBe(400);
+
+    const pageTwo = await makeRequest("/sessions?limit=1&offset=2", { token: "user_1-token" });
+    expect(pageTwo.status).toBe(200);
+    expect(await pageTwo.json()).toEqual([
+      {
+        id: "s_1",
+        title: "First",
+        createdAt: "2026-12-01T10:00:00.000Z",
+        updatedAt: "2026-12-01T10:00:00.000Z",
+        messageCount: 2,
+        model: "gemini-3.5-flash-lite",
+        mode: "BUILD",
+        creditsUsed: 0,
+      },
+    ]);
   });
 
   test("returns an empty list for a user with no sessions", async () => {
@@ -992,5 +1114,91 @@ describe("auth callback relay (Session 8 hardening)", () => {
     const res = await app.request("/auth/callback?error=access_denied");
     expect(res.status).toBe(400);
     expect(await res.text()).toBe("access_denied");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Session 9: persist usage credits on replies so the dashboard can show cost
+// ---------------------------------------------------------------------------
+
+describe("chat usage accounting (Session 9)", () => {
+  const chatBody = {
+    id: "s_chat",
+    mode: "BUILD",
+    model: "gemini-3.5-flash-lite",
+    messages: [
+      { id: "user_msg_1", role: "user", parts: [{ type: "text", text: "Hello" }] },
+    ],
+  };
+
+  test("saves usage and credits on the assistant reply, then ingests usage once", async () => {
+    polarState.balance = 100;
+    addSession({ id: "s_chat", userId: "user_1", title: "Chat", messages: [] });
+
+    const res = await makeRequest("/chat", {
+      method: "POST",
+      token: "user_1-token",
+      body: chatBody,
+    });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("stream-ok");
+
+    // 100k input + 100k output tokens on gemini-3.5-flash-lite = $0.28 = 28 credits.
+    const saved = sessions.find((s) => s.id === "s_chat")!;
+    const messages = saved.messages as Array<{ id: string; metadata?: Record<string, unknown> }>;
+    const reply = messages.find((m) => m.id === "assistant_reply_1");
+    expect(reply?.metadata?.credits).toBe(28);
+    expect(reply?.metadata?.usage).toEqual(chatState.usage);
+    expect(reply?.metadata?.model).toBe("gemini-3.5-flash-lite");
+    expect(reply?.metadata?.mode).toBe("BUILD");
+    expect(typeof reply?.metadata?.durationMs).toBe("number");
+
+    expect(polarState.ingestCalls).toEqual([
+      {
+        externalCustomerId: "user_1",
+        eventId: "chat-message:assistant_reply_1",
+        credits: 28,
+      },
+    ]);
+
+    const list = await makeRequest("/sessions", { token: "user_1-token" });
+    expect(list.status).toBe(200);
+    expect(await list.json()).toEqual([
+      expect.objectContaining({
+        id: "s_chat",
+        messageCount: 2,
+        model: "gemini-3.5-flash-lite",
+        mode: "BUILD",
+        creditsUsed: 28,
+      }),
+    ]);
+  });
+
+  test("still saves the reply when usage is unavailable, without charging", async () => {
+    polarState.balance = 100;
+    chatState.failUsage = true;
+    addSession({ id: "s_chat", userId: "user_1", title: "Chat", messages: [] });
+    const originalError = console.error;
+    console.error = () => {};
+
+    try {
+      const res = await makeRequest("/chat", {
+        method: "POST",
+        token: "user_1-token",
+        body: chatBody,
+      });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe("stream-ok");
+    } finally {
+      console.error = originalError;
+    }
+
+    const saved = sessions.find((s) => s.id === "s_chat")!;
+    const messages = saved.messages as Array<{ id: string; metadata?: Record<string, unknown> }>;
+    const reply = messages.find((m) => m.id === "assistant_reply_1");
+    expect(reply).toBeDefined();
+    expect(reply?.metadata?.credits).toBeUndefined();
+    expect(reply?.metadata?.usage).toBeUndefined();
+    expect(polarState.ingestCalls).toEqual([]);
   });
 });

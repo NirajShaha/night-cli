@@ -40,6 +40,8 @@ type ChatMessageMetadata = {
   model?: string;
   durationMs?: number;
   usage?: LanguageModelUsage;
+  /** Credits billed for this reply (recorded when the stream finishes). */
+  credits?: number;
 };
 
 type NightCliUIMessage = UIMessage<ChatMessageMetadata, never, InferUITools<ToolContracts>>;
@@ -137,7 +139,6 @@ const app = new Hono<AuthenticatedEnv>()
         tools,
       });
       const modelMessages = await convertToModelMessages(nextMessages, { tools });
-      let completedUsage: LanguageModelUsage | null = null;
 
       const result = streamText({
         model: resolvedModel.model,
@@ -145,13 +146,13 @@ const app = new Hono<AuthenticatedEnv>()
         messages: modelMessages,
         tools,
         providerOptions: resolvedModel.providerOptions,
-        onFinish(event) {
-          completedUsage = event.totalUsage;
-        },
       });
 
       return result.toUIMessageStreamResponse<NightCliUIMessage>({
         originalMessages: nextMessages,
+        // Give every assistant reply a real id so stored transcripts and keys
+        // stay unique (the AI SDK otherwise leaves it as "").
+        generateMessageId: () => crypto.randomUUID(),
         messageMetadata({ part }) {
           if (part.type === "start") {
             return { mode, model };
@@ -163,7 +164,6 @@ const app = new Hono<AuthenticatedEnv>()
             mode,
             model,
             durationMs: Date.now() - startTime,
-            ...(completedUsage ? { usage: completedUsage } : {}),
           };
         },
         async onFinish(event) {
@@ -171,26 +171,71 @@ const app = new Hono<AuthenticatedEnv>()
 
           if (hasPendingToolCalls(event.responseMessage)) return;
 
+          // Streamed finish metadata is written before the provider reports
+          // usage, so resolve usage here and store credits on the saved reply.
+          let usage: LanguageModelUsage | null = null;
+          try {
+            usage = await result.totalUsage;
+          } catch (error) {
+            log("error", "chat_usage_unavailable", {
+              requestId: c.get("requestId"),
+              userId,
+              sessionId: id,
+              model,
+              error: serializeError(error),
+            });
+          }
+
+          let credits: number | null = null;
+          if (usage) {
+            try {
+              credits = calculateCreditsForUsage({
+                provider: resolvedModel.provider,
+                model: resolvedModel.modelId,
+                usage,
+              }).credits;
+            } catch (error) {
+              log("error", "credits_calculation_failed", {
+                requestId: c.get("requestId"),
+                userId,
+                sessionId: id,
+                model,
+                error: serializeError(error),
+              });
+            }
+          }
+
+          const savedMessages =
+            usage || credits != null
+              ? event.messages.map((message) =>
+                  message.id === event.responseMessage.id
+                    ? {
+                        ...message,
+                        metadata: {
+                          ...message.metadata,
+                          durationMs: Date.now() - startTime,
+                          ...(usage ? { usage } : {}),
+                          ...(credits != null ? { credits } : {}),
+                        },
+                      }
+                    : message,
+                )
+              : event.messages;
+
           await db.session.update({
             where: { id, userId },
             data: {
-              messages: event.messages as unknown as Prisma.InputJsonValue,
+              messages: savedMessages as unknown as Prisma.InputJsonValue,
             },
           });
 
-          if (!completedUsage) return;
+          if (credits == null || credits <= 0) return;
 
           try {
-            const billableUsage = calculateCreditsForUsage({
-              provider: resolvedModel.provider,
-              model: resolvedModel.modelId,
-              usage: completedUsage,
-            });
-
             await ingestAiUsage({
               externalCustomerId: userId,
               eventId: `chat-message:${event.responseMessage.id}`,
-              credits: billableUsage.credits,
+              credits,
             });
           } catch (error) {
             log("error", "polar_usage_ingest_failed", {

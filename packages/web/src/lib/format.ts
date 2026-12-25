@@ -14,6 +14,16 @@ export function formatDate(iso: string) {
   }).format(new Date(iso));
 }
 
+export function formatDateTime(iso: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(iso));
+}
+
 export function timeAgo(iso: string) {
   const then = new Date(iso).getTime();
   const seconds = Math.round((then - Date.now()) / 1000);
@@ -44,4 +54,22 @@ export function shortModelName(model: string | null) {
 export function capitalize(value: string | null) {
   if (!value) return "";
   return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
+}
+
+export function formatDuration(ms: number | undefined) {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return "";
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  const seconds = ms / 1000;
+  if (seconds < 10) return `${seconds.toFixed(1)}s`;
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.round(seconds % 60);
+  return rest > 0 ? `${minutes}m ${rest}s` : `${minutes}m`;
+}
+
+export function formatTokens(tokens: number | undefined) {
+  if (tokens == null || !Number.isFinite(tokens) || tokens < 0) return "";
+  if (tokens < 1000) return String(tokens);
+  const value = tokens / 1000;
+  return `${value >= 100 ? Math.round(value) : value.toFixed(1)}k`;
 }

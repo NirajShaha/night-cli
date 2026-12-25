@@ -1,13 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import {
   Activity,
   AlertTriangle,
   ArrowRight,
-  ChevronRight,
   Coins,
   CreditCard,
   ExternalLink,
@@ -18,9 +17,8 @@ import {
   SquareTerminal,
   type LucideIcon,
 } from "lucide-react";
-import { toast } from "sonner";
 import { CopyCommand } from "@/components/copy-command";
-import { Badge } from "@/components/ui/badge";
+import { SessionRow } from "@/components/dashboard/session-row";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -31,79 +29,17 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { readError, useApiClient, type SessionSummary } from "@/lib/api";
+import type { OverviewDemo } from "@/lib/demo";
 import {
-  capitalize,
   creditsToUsd,
   formatCredits,
   shortModelName,
-  timeAgo,
 } from "@/lib/format";
+import { usePolarRedirect } from "@/lib/use-polar";
 import { cn } from "@/lib/utils";
 
 const COMMAND = "bunx @nirajshaha/nightcli";
 const DAY_MS = 86_400_000;
-
-export type OverviewDemo = {
-  credits: number;
-  sessions: SessionSummary[];
-};
-
-function demoIso(daysAgo: number, hoursAgo = 0) {
-  return new Date(
-    Date.now() - daysAgo * DAY_MS - hoursAgo * 3_600_000,
-  ).toISOString();
-}
-
-export const DEMO_OVERVIEW: OverviewDemo = {
-  credits: 982,
-  sessions: [
-    {
-      id: "demo_1",
-      title: "Refactor the auth middleware to verify JWTs",
-      createdAt: demoIso(0, 1),
-      updatedAt: demoIso(0, 1),
-      model: "gemini-3.5-flash-lite",
-      mode: "BUILD",
-      messageCount: 6,
-    },
-    {
-      id: "demo_2",
-      title: "Explain the Prisma schema and migrations",
-      createdAt: demoIso(0, 4),
-      updatedAt: demoIso(0, 4),
-      model: "gemini-3.6-flash",
-      mode: "PLAN",
-      messageCount: 4,
-    },
-    {
-      id: "demo_3",
-      title: "Add rate limiting to the API routes",
-      createdAt: demoIso(1, 2),
-      updatedAt: demoIso(1, 2),
-      model: "openai/gpt-oss-120b",
-      mode: "BUILD",
-      messageCount: 12,
-    },
-    {
-      id: "demo_4",
-      title: "Why is my Docker build slow?",
-      createdAt: demoIso(2, 5),
-      updatedAt: demoIso(2, 5),
-      model: "qwen/qwen3.8-27b",
-      mode: "PLAN",
-      messageCount: 3,
-    },
-    {
-      id: "demo_5",
-      title: "Write tests for the credits math",
-      createdAt: demoIso(3, 1),
-      updatedAt: demoIso(3, 1),
-      model: "gemini-3.5-flash-lite",
-      mode: "BUILD",
-      messageCount: 8,
-    },
-  ],
-};
 
 function StatCard({
   label,
@@ -136,7 +72,8 @@ function StatCard({
           <span
             className={cn(
               "flex size-7 items-center justify-center rounded-lg border border-border/70 bg-muted/50",
-              accent && "border-violet-400/25 bg-violet-500/15 text-violet-300",
+              accent &&
+                "border-violet-400/25 bg-violet-500/15 text-violet-700 dark:text-violet-300",
             )}
           >
             <Icon className="size-3.5" />
@@ -169,13 +106,16 @@ function SessionsSkeleton() {
   return (
     <div className="space-y-1 px-1 py-2">
       {Array.from({ length: 4 }).map((_, index) => (
-        <div key={index} className="flex items-center gap-3 px-2 py-2.5">
-          <Skeleton className="size-9 rounded-lg" />
+        <div key={index} className="flex items-start gap-3 px-2 py-2.5">
+          <Skeleton className="size-9 shrink-0 rounded-lg" />
           <div className="flex-1 space-y-2">
             <Skeleton className="h-3.5 w-2/3 max-w-xs" />
             <Skeleton className="h-3 w-40" />
+            <div className="flex gap-1.5">
+              <Skeleton className="h-5 w-24 rounded-full" />
+              <Skeleton className="h-5 w-16 rounded-full" />
+            </div>
           </div>
-          <Skeleton className="hidden h-5 w-24 rounded-full sm:block" />
         </div>
       ))}
     </div>
@@ -184,8 +124,7 @@ function SessionsSkeleton() {
 
 export function Overview({ demo }: { demo?: OverviewDemo }) {
   const api = useApiClient();
-  const [buying, setBuying] = useState(false);
-  const [openingPortal, setOpeningPortal] = useState(false);
+  const { busy, go } = usePolarRedirect(api);
 
   const sessionsQuery = useSWR(
     demo ? null : "nightcli:sessions",
@@ -274,34 +213,6 @@ export function Overview({ demo }: { demo?: OverviewDemo }) {
     [sessions],
   );
 
-  async function redirectToPolar(kind: "checkout" | "portal") {
-    const setBusy = kind === "checkout" ? setBuying : setOpeningPortal;
-    setBusy(true);
-    try {
-      const res =
-        kind === "checkout"
-          ? await api.billing.checkout.$post()
-          : await api.billing.portal.$post();
-      if (!res.ok) {
-        throw new Error(
-          await readError(
-            res,
-            kind === "checkout"
-              ? "Could not start checkout."
-              : "Could not open the billing portal.",
-          ),
-        );
-      }
-      const { url } = (await res.json()) as { url: string };
-      window.location.href = url;
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Something went wrong.",
-      );
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="space-y-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -320,27 +231,27 @@ export function Overview({ demo }: { demo?: OverviewDemo }) {
             variant="outline"
             size="sm"
             className="h-8 gap-1.5 px-3"
-            disabled={openingPortal}
-            onClick={() => void redirectToPolar("portal")}
+            disabled={busy !== null}
+            onClick={() => void go("portal")}
           >
             <ExternalLink className="size-3.5" />
-            {openingPortal ? "Opening…" : "Billing portal"}
+            {busy === "portal" ? "Opening…" : "Billing portal"}
           </Button>
           <Button
             type="button"
             size="sm"
             className="h-8 gap-1.5 px-3"
-            disabled={buying}
-            onClick={() => void redirectToPolar("checkout")}
+            disabled={busy !== null}
+            onClick={() => void go("checkout")}
           >
             <CreditCard className="size-3.5" />
-            {buying ? "Opening checkout…" : "Buy credits"}
+            {busy === "checkout" ? "Opening checkout…" : "Buy credits"}
           </Button>
         </div>
       </div>
 
       {balanceError && !demo ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs text-amber-200/90">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs text-amber-700 dark:text-amber-200/90">
           <span className="inline-flex items-center gap-2">
             <AlertTriangle className="size-3.5 shrink-0" />
             {balanceError.message}
@@ -349,7 +260,7 @@ export function Overview({ demo }: { demo?: OverviewDemo }) {
             type="button"
             variant="ghost"
             size="xs"
-            className="gap-1.5 text-amber-100 hover:bg-amber-500/10"
+            className="gap-1.5 text-amber-700 hover:bg-amber-500/10 dark:text-amber-100"
             onClick={() => void balanceQuery.mutate()}
           >
             <RefreshCw className="size-3" />
@@ -381,14 +292,14 @@ export function Overview({ demo }: { demo?: OverviewDemo }) {
           icon={MessagesSquare}
           loading={loading && !sessionsError}
           value={sessionsError ? "—" : formatCredits(sessions.length)}
-          hint="All time"
+          hint="Latest 50 · view all in Sessions"
         />
         <StatCard
           label="Messages"
           icon={Activity}
           loading={loading && !sessionsError}
           value={sessionsError ? "—" : formatCredits(totalMessages)}
-          hint="Across every session"
+          hint="Across loaded sessions"
         />
         <StatCard
           label="Models used"
@@ -434,7 +345,7 @@ export function Overview({ demo }: { demo?: OverviewDemo }) {
               <SessionsSkeleton />
             ) : sessionsError ? (
               <div className="flex flex-col items-center gap-3 px-4 py-12 text-center">
-                <span className="flex size-10 items-center justify-center rounded-xl border border-amber-500/25 bg-amber-500/10 text-amber-300">
+                <span className="flex size-10 items-center justify-center rounded-xl border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-300">
                   <AlertTriangle className="size-4" />
                 </span>
                 <div>
@@ -474,31 +385,8 @@ export function Overview({ demo }: { demo?: OverviewDemo }) {
             ) : (
               <ul className="space-y-0.5">
                 {recentSessions.map((session) => (
-                  <li
-                    key={session.id}
-                    className="group flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-muted/50"
-                  >
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40 text-muted-foreground">
-                      <SquareTerminal className="size-4" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-medium tracking-tight">
-                        {session.title}
-                      </p>
-                      <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">
-                        {timeAgo(session.createdAt)} · {session.messageCount}{" "}
-                        message{session.messageCount === 1 ? "" : "s"}
-                        {session.mode ? ` · ${capitalize(session.mode)}` : ""}
-                      </p>
-                    </div>
-                    <Badge
-                      variant="outline"
-                      title={session.model ?? undefined}
-                      className="hidden max-w-[160px] truncate border-border/70 bg-background/40 font-mono text-[10.5px] font-normal text-muted-foreground sm:inline-flex"
-                    >
-                      {shortModelName(session.model)}
-                    </Badge>
-                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/40 transition-transform group-hover:translate-x-0.5" />
+                  <li key={session.id}>
+                    <SessionRow session={session} />
                   </li>
                 ))}
               </ul>
@@ -547,7 +435,7 @@ export function Overview({ demo }: { demo?: OverviewDemo }) {
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-sm font-medium">
                 Use the CLI
-                <Sparkles className="size-3.5 text-violet-400" />
+                <Sparkles className="size-3.5 text-violet-600 dark:text-violet-400" />
               </CardTitle>
               <CardDescription className="text-xs">
                 Start a session from any project folder.

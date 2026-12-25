@@ -38,7 +38,63 @@ export type SessionSummary = {
   model: string | null;
   mode: string | null;
   messageCount: number;
+  creditsUsed: number;
 };
+
+export type MessagePart = {
+  type?: string;
+  text?: string;
+  toolName?: string;
+  state?: string;
+  input?: unknown;
+  output?: unknown;
+  errorText?: string;
+};
+
+export type MessageMetadata = {
+  mode?: string;
+  model?: string;
+  durationMs?: number;
+  credits?: number;
+  usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+    totalTokens?: number;
+  };
+};
+
+export type StoredMessage = {
+  id?: string;
+  role?: string;
+  parts?: MessagePart[];
+  metadata?: MessageMetadata;
+};
+
+export type SessionDetail = {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: unknown;
+};
+
+/** Stored messages are JSON from the database — validate the array shape. */
+export function asStoredMessages(messages: unknown): StoredMessage[] {
+  if (!Array.isArray(messages)) return [];
+  return messages.filter(
+    (message): message is StoredMessage =>
+      Boolean(message) && typeof message === "object",
+  );
+}
+
+export function sumCreditsUsed(messages: StoredMessage[]): number {
+  return messages.reduce((total, message) => {
+    const credits = message.metadata?.credits;
+    return typeof credits === "number" && Number.isFinite(credits) && credits > 0
+      ? total + credits
+      : total;
+  }, 0);
+}
 
 export class ApiError extends Error {
   status: number;

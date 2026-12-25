@@ -22,10 +22,17 @@ bun run --cwd packages/web dev   # http://localhost:3001
 |---|---|
 | `/` | Public landing page: hero terminal, walkthrough video, features, quickstart |
 | `/sign-in`, `/sign-up` | Clerk sign-in / sign-up (same account as the CLI) |
-| `/dashboard` | Protected overview: credits, sessions, messages, activity, recent sessions |
-| `/dashboard/sessions` | Session history (next iteration) |
-| `/dashboard/billing`, `/dashboard/settings` | Billing (next iteration), Clerk profile |
-| `/preview` | Dev-only dashboard preview with demo data (404 in production); used for screenshots and the walkthrough video |
+| `/dashboard` | Protected overview: credits, sessions, messages, activity, recent sessions (each links to its transcript) |
+| `/dashboard/sessions` | Paginated session list (`limit` 10, `offset` paging via `GET /sessions`): title, model, mode, time, messages, credits used |
+| `/dashboard/sessions/[id]` | Session transcript from `GET /sessions/:id`: user/assistant bubbles, tool calls, model/mode, credits, duration, tokens |
+| `/dashboard/billing` | Credits & billing: live balance (`GET /billing/balance`), Buy credits (Polar sandbox checkout), billing portal, how credits work |
+| `/dashboard/settings` | Account summary (Clerk `currentUser()`) + Clerk `<UserProfile />` |
+| `/preview` | Dev-only dashboard preview with demo data, 404 in production. `?view=overview` (default), `sessions`, `session`, `billing` — used to check screens and capture screenshots/video |
+
+## Credits in the UI
+
+- `POST /chat` records `usage` and `credits` on each saved assistant reply; `GET /sessions` returns `creditsUsed` per session (sum of recorded reply credits; older replies show 0).
+- Credits are spent in Polar; the dashboard only reads balance and opens checkout/portal — it never grants credits itself.
 
 ## Media assets
 

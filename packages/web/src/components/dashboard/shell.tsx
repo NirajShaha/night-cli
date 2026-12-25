@@ -43,17 +43,21 @@ function isActive(pathname: string, item: (typeof NAV)[number]) {
 function SidebarContent({
   pathname,
   onNavigate,
+  preview = false,
 }: {
   pathname: string;
   onNavigate?: () => void;
+  preview?: boolean;
 }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-16 items-center justify-between border-b border-sidebar-border/70 px-5">
         <Brand href="/dashboard" />
-        <span className="rounded-full border border-border/70 bg-background/40 px-2 py-0.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
-          demo
-        </span>
+        {preview ? (
+          <span className="rounded-full border border-border/70 bg-background/40 px-2 py-0.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
+            preview
+          </span>
+        ) : null}
       </div>
 
       <div className="flex-1 overflow-y-auto px-3 py-5">
@@ -128,18 +132,22 @@ function SidebarContent({
 export function DashboardShell({
   children,
   preview = false,
+  activeHref,
 }: {
   children: React.ReactNode;
   preview?: boolean;
+  /** Highlights a nav item in preview mode (where the URL is /preview). */
+  activeHref?: string;
 }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const current = NAV.find((item) => isActive(pathname, item));
+  const navPath = activeHref ?? pathname;
+  const current = NAV.find((item) => isActive(navPath, item));
 
   return (
     <div className="min-h-dvh bg-background">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-sidebar-border bg-sidebar lg:block">
-        <SidebarContent pathname={pathname} />
+        <SidebarContent pathname={navPath} preview={preview} />
       </aside>
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
@@ -152,7 +160,8 @@ export function DashboardShell({
             <SheetTitle>Navigation</SheetTitle>
           </SheetHeader>
           <SidebarContent
-            pathname={pathname}
+            pathname={navPath}
+            preview={preview}
             onNavigate={() => setMobileOpen(false)}
           />
         </SheetContent>
