@@ -20,37 +20,37 @@
     "bun": ">=1.5.0"
   },
   "dependencies": {
-    "react-router": "^7.15.1"
+    "react-router": "^8.5.5"
   },
   "optionalDependencies": {
-    "@opentui/core-darwin-arm64": "0.2.15",
-    "@opentui/core-darwin-x64": "0.2.15",
-    "@opentui/core-linux-arm64": "0.2.15",
-    "@opentui/core-linux-x64": "0.2.15",
-    "@opentui/core-win32-arm64": "0.2.15",
-    "@opentui/core-win32-x64": "0.2.15"
+    "@opentui/core-darwin-arm64": "0.9.19",
+    "@opentui/core-darwin-x64": "0.9.19",
+    "@opentui/core-linux-arm64": "0.9.19",
+    "@opentui/core-linux-x64": "0.9.19",
+    "@opentui/core-win32-arm64": "0.9.19",
+    "@opentui/core-win32-x64": "0.9.19"
   },
   "scripts": {
     "dev": "bun run --watch src/index.tsx",
     "build": "bun build src/index.tsx --outdir dist --target bun"
   },
   "devDependencies": {
-    "@ai-sdk/react": "^4.0.80",
+    "@ai-sdk/react": "^4.0.213",
     "@nightcli/server": "workspace:*",
     "@nightcli/shared": "workspace:*",
-    "@opentui/core": "^0.2.15",
-    "@opentui/react": "^0.2.15",
+    "@opentui/core": "^0.9.19",
+    "@opentui/react": "^0.9.19",
     "@types/bun": "latest",
-    "@types/node": "^25.9.1",
-    "@types/react": "^19.2.15",
-    "ai": "^6.0.184",
-    "date-fns": "4.1.0",
-    "hono": "^4.12.23",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "ai": "^7.1.17",
+    "date-fns": "4.4.0",
+    "hono": "^5.0.4",
     "open": "^11.0.1",
-    "opentui-spinner": "^0.0.6",
-    "pretty-ms": "^9.3.0",
+    "opentui-spinner": "^0.0.7",
+    "pretty-ms": "^10.0.0",
     "react": "^19.2.6",
-    "react-router": "^7.15.1",
-    "zod": "^4.4.3"
+    "react-router": "^8.5.5",
+    "zod": "^4.6.7"
   }
 }
