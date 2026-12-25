@@ -9,7 +9,8 @@ Workspace root: `C:\Users\niraj\projects` (shared roadmap in `..\plan\00-master-
 | Path | What |
 |---|---|
 | `packages/cli` | Terminal UI (`src/index.tsx`, screens, providers). Reads `API_URL`, `CLERK_FRONTEND_API`, `CLERK_OAUTH_CLIENT_ID` from env (root `.env` locally; baked defaults later in Session 6b). |
-| `packages/server` | Hono API: `/auth/callback`, `/sessions`, `/chat`, `/billing/*`. `src/lib/models.ts` = provider resolvers. |
+| `packages/server` | Hono API: `/auth/callback`, `/sessions`, `/chat`, `/billing/*`. `src/lib/models.ts` = provider resolvers. Accepts Clerk `oauth_token` (CLI) and `session_token` (web). |
+| `packages/web` | Next.js 16.5 App Router dashboard + landing page (Tailwind v4, shadcn Base UI, Clerk 7, SWR, typed `hc<AppType>` client). Env in `packages/web/.env.local` (`.env.example` lists names). `src/proxy.ts` = `clerkMiddleware()`; dashboard layout/pages call `auth.protect()`. `/preview` = dev-only demo-data dashboard (404 in prod), used for screenshots/video. |
 | `packages/shared` | `SUPPORTED_CHAT_MODELS` + `DEFAULT_CHAT_MODEL_ID` (`src/models.ts`), modes + tool contracts (`src/schemas.ts`), tests. |
 | `packages/database` | Prisma schema (`prisma/schema.prisma`), migrations (`prisma/migrations/`), `prisma.config.ts` and `src/client.ts` (`db`). Runtime uses `DATABASE_URL` (Neon pooled is fine); migrations use `DIRECT_URL` (Neon direct: remove `-pooler` from host), falling back to `DATABASE_URL`. |
 
@@ -20,9 +21,11 @@ Workspace root: `C:\Users\niraj\projects` (shared roadmap in `..\plan\00-master-
 | `bun install` | Install workspace deps (postinstall runs `prisma generate`; needs `DATABASE_URL`, even a dummy one). |
 | `bun run dev:server` | API on `http://localhost:3000` (hot reload). |
 | `bun run dev:cli` | Terminal UI (re-run after changing shared/server types). |
-| `bun run typecheck` | `tsc --noEmit` for shared, server, cli (TypeScript 7). |
-| `bun run test` | `bun test` (currently `packages/shared/src/models.test.ts`; real tests come in Session 2). |
-| `bun run build` | `build:cli` + `build:server` (bundles into `dist/`, ignored by git). |
+| `bun run dev:web` | Next.js dashboard/landing on `http://localhost:3001` (needs `packages/web/.env.local`; API on :3000 with `CORS_ORIGIN=http://localhost:3001`). |
+| `bun run typecheck` | `tsc --noEmit` for shared, server, cli, web (TypeScript 7 for root, 5.x for web). |
+| `bun run test` | `bun test` (85 tests across shared, server, database). |
+| `bun run lint:web` | ESLint for `packages/web`. |
+| `bun run build` | `build:cli` + `build:server` + `build:web` (`next build` needs Clerk env values; CI uses dummy build-time ones — no Clerk calls at build). |
 | `docker build -f packages/server/Dockerfile -t nightcli-api:local .` | Build the API image from the repo root. |
 | `docker compose up --build` | Postgres 17 (host `127.0.0.1:5433`) + API image (host `127.0.0.1:3000`; set `HOST_PORT=3001` if 3000 is busy). `docker compose down` stops it; DB data stays in the `pgdata` volume. |
 | `bun x prisma migrate dev --name <name>` | Run inside `packages/database`. Creates a new migration from schema changes and applies it to a **dev** DB. For local Docker Postgres: `$env:DIRECT_URL="postgresql://nightcli:nightcli@127.0.0.1:5433/nightcli"` (compose postgres must be running; host port 5433). Commit the new `prisma/migrations/` folder. |
@@ -35,14 +38,16 @@ Validated at boot by `src/env.ts` (parsed once in `src/config.ts`); missing/inva
 - Defaults: `PORT` (3000), `POLAR_SERVER` (`sandbox`).
 - Optional: `DIRECT_URL` (direct non-pooled URL, used only by Prisma migrations), `CORS_ORIGIN` (comma-separated browser origins), AI keys `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `GROQ_API_KEY` (falls back to legacy `GROQ_GEMINI_KEY`).
 - CLI needs: `API_URL`, `CLERK_FRONTEND_API`, `CLERK_OAUTH_CLIENT_ID`.
-- CI uses a dummy `DATABASE_URL` only so `prisma generate` can load `prisma.config.ts`; `app.test.ts` sets its own fake env before importing the app.
+- Web needs (`packages/web/.env.local`): `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, **server-only** `CLERK_SECRET_KEY` (required by `auth()` / `auth.protect()`), `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_CLERK_SIGN_IN_URL`, `NEXT_PUBLIC_CLERK_SIGN_UP_URL`, `NEXT_PUBLIC_CLERK_*_FALLBACK_REDIRECT_URL`. Never prefix the secret key with `NEXT_PUBLIC_`.
+- CI uses a dummy `DATABASE_URL` only so `prisma generate` can load `prisma.config.ts`; `app.test.ts` sets its own fake env before importing the app. The build step sets syntactically valid dummy Clerk keys for `next build` (prerendering constructs `ClerkProvider` but makes no Clerk calls).
 
 ## Endpoints (public)
 
 - `GET /healthz` — liveness: `200 { status: "ok" }`, no dependencies.
 - `GET /readyz` — readiness: cached `SELECT 1` for 10 s; `200` ok or `503 { status: "error", checks: { database: "error" } }`.
 - Everything else: `/auth/*`, `/billing/*`, `/sessions/*`, `/chat/*`. Middleware order: request id → JSON request log → secureHeaders → 1 MB body limit → CORS (only if `CORS_ORIGIN` set). Every response has `X-Request-Id`.
-- **Abuse limits** (`src/middleware/rate-limit.ts`, in-memory per instance, 429 + `Retry-After`): `POST /chat` 20/min per user + 100/day per user + 300/day globally; `POST /sessions` 20/min; `POST /billing/checkout` 3/h; `POST /billing/portal` 10/min. Input caps: title 1–200 chars (trimmed), chat ≤ 100 messages and ≤ 200,000 chars JSON. Details and remaining gaps in `docs/security.md`.
+- **Abuse limits** (`src/middleware/rate-limit.ts`, in-memory per instance, 429 + `Retry-After`): `POST /chat` 20/min per user + 100/day per user + 300/day globally; `POST /sessions` 20/min; `POST /billing/checkout` 3/h; `POST /billing/portal` 10/min; `GET /billing/balance` 60/min. Input caps: title 1–200 chars (trimmed), chat ≤ 100 messages and ≤ 200,000 chars JSON. Details and remaining gaps in `docs/security.md`.
+- Dashboard additions (Session 8): `GET /billing/balance` → `{ credits }`; `GET /sessions?limit&offset` → summaries `{ id, title, createdAt, updatedAt, messageCount, model, mode }` (query parsed manually so Hono RPC `$get()` stays arg-free for the CLI; limit 1–100 default 50, offset 0–10000); `POST /chat` returns a friendly 400 for models whose provider key is missing (`isChatModelConfigured`) and a generic stream `onError` message (details logged as `chat_stream_failed`); `/auth/callback` port must be an integer 1024–65535.
 
 ## Rules
 
@@ -57,7 +62,8 @@ Validated at boot by `src/env.ts` (parsed once in `src/config.ts`); missing/inva
 
 - `main` is at the Session 3b + Session 1 squash merge (`4bf2185`, PR #12): free Gemini + Groq models (`gemini-3.5-flash-lite` default) and baseline CI (`ci.yml`, `typecheck`/`test`/`build`, 4 smoke tests).
 - `main` is protected: PR required (0 approvals — solo repo), `ci` check required and must be up to date, linear history, no force push/delete, enforced for admins. **Never push to `main` directly.**
-- Remaining plan sessions: 7 (revision), 8–10 (web dashboard), 11 (CD pipeline), 12 (observability + runbook; its rate-limit/budget part is now done early), 13 (k8s), 14 (AWS lab), 15 (publish).
-- Session 6b done: CLI published as **`@nirajshaha/nightcli@0.1.0`** (install `bunx @nirajshaha/nightcli`); Node runtime deps: react-router + platform OpenTUI native packages. Security audit + dependency fixes in `docs/security.md`.
-- **Security hardening done (S12a):** in-memory rate limits (chat 20/min, 100/day/user, 300/day global; sessions 20/min; checkout 3/h; portal 10/min), input caps (title ≤ 200, chat ≤ 100 msgs / 200k chars), `/readyz` cached 10 s; **75 tests**; limits documented in `docs/security.md` (still in-memory single instance; credits race and CLI tool-approval remain documented gaps).
-- Next session: **Session 7 — revision day** (re-read notes, answer revision questions, fix anything flaky without new features), then Session 8 (Next.js dashboard scaffold).
+- Remaining plan sessions: 9 (dashboard screens: sessions, billing, settings polish), 10 (Vercel deploy + CORS/Clerk/Polar loop + ADR-002), 11 (CD pipeline), 12 (observability + runbook), 13 (k8s), 14 (AWS lab), 15 (publish).
+- Session 6b done: CLI published as **`@nirajshaha/nightcli@0.1.0`** (install `bunx @nirajshaha/nightcli`); Node runtime deps: react-router + platform OpenTUI native packages. Security audit + dependency fixes in `docs/security.md`. Republish as `0.1.1` later.
+- **Session 7 done (25 Dec 2026):** mock interview Q&A at `..\qa\nightcli\session-07-interview-qa.md` (outside repo); defects folded into Session 8 / later.
+- **Session 8 done (25 Dec 2026):** `packages/web` Next.js dashboard scaffold + modern dark SaaS landing with walkthrough video (`public/walkthrough.mp4` 31 s + `walkthrough-poster.jpg`); Clerk sign-in/up, protected `/dashboard` Overview (live balance + sessions), placeholders for sessions/billing, Clerk `<UserProfile />` settings; API additions (balance endpoint, session summaries + pagination, `session_token` auth, friendly model/stream errors, callback port validation); **85 tests**, web lint/typecheck/build in CI; Dockerfile copies web manifest.
+- Next session: **Session 9 — full dashboard screens** (Sessions list/detail with search/sort/pagination, Credits & Billing view, Settings polish, activity chart), then Session 10 Vercel deploy + Render `CORS_ORIGIN` + Clerk origins.

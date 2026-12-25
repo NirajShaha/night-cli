@@ -29,6 +29,8 @@
 
 **Deliberately NOT set on Render:** `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` (local-only models), `DIRECT_URL` (migrations only), `PORT`, `CLERK_OAUTH_*` (CLI-only), `API_URL` (CLI-only). Never set `NODE_TLS_REJECT_UNAUTHORIZED`.
 
+**Session 10 (web dashboard on Vercel):** add `CORS_ORIGIN=https://<vercel-domain>` here (comma-separated if multiple origins, e.g. a preview URL) so the browser dashboard may call the API. Until then `CORS_ORIGIN` is unset on Render and only the CLI (no browser CORS) can call it. Local dev uses `CORS_ORIGIN=http://localhost:3001` in the root `.env`; web env vars live in `packages/web/.env.local` (see `packages/web/.env.example` and its README).
+
 `render.yaml` is not used; the service was created in the dashboard once. Recreating it means repeating the settings above.
 
 ## Smoke tests
