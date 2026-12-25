@@ -2,6 +2,30 @@
 
 Newest entries on top. 5–10 lines each: what I built, why, what broke, one revision question.
 
+## 25 Dec 2026 — Session 11: CD pipeline (GHCR image by SHA → Render deploy hook → smoke tests)
+
+**Built**
+- `.github/workflows/deploy.yml` (push `main` / `pull_request` / `workflow_dispatch`): `build-image` builds `packages/server/Dockerfile` with Buildx (`load: true`, GHA cache) as `nightcli-api:ci`, then Trivy scans it (`CRITICAL,HIGH`, `ignore-unfixed: true`, exit 1 on findings). PRs stop there (no push; `deploy` skipped). On `main`/dispatch: GHCR login with `GITHUB_TOKEN`, tag + push `ghcr.io/nirajshaha/nightcli-server:sha-<short>` and `:latest`. `deploy` job: POST `RENDER_DEPLOY_HOOK_URL` (repo secret, never printed; 200/202 accepted), poll `GET /version` every 10 s up to 6 min until `commit == github.sha` **and** `/healthz` 200, then smoke-test `/healthz` 200, `/readyz` 200, `/sessions` 401 and the Vercel-origin CORS preflight 204; job summaries list tags + results.
+- `GET /version` → `{ commit: RENDER_GIT_COMMIT | null }` (hex-validated; Render injects it) + test; returns `null` locally.
+- Runtime image: `apk upgrade --no-cache` before creating non-root `app` (fixes 13 HIGH Alpine CVEs: `busybox`, `libcrypto3`/`libssl3`); Trivy clean; ~264 MB. GHCR package is public (anonymous pull verified).
+- CI: `gitleaks-action@v3` (`fetch-depth: 0`, `.gitleaks.toml`, no comments/artifacts) + `bun audit --production --audit-level=high`.
+- `.github/dependabot.yml`: weekly `bun` (minor/patch group), `github-actions` (minor/patch group), `docker` (`/packages/server`).
+- Render: deploy hook created, `RENDER_DEPLOY_HOOK_URL` secret added, Auto-Deploy turned off.
+
+**Verified**
+- Local: **89 tests** pass, typecheck OK, Docker build OK, Trivy on the new image exits 0 (no HIGH/CRITICAL fixable).
+- PR #30: CI green (gitleaks + audit + tests/build); Deploy `build-image` green on the PR with `deploy` skipped. Merge `b8028b1`: CI green; Deploy green — pushed `sha-b8028b1` + `latest`; Render deployed via **Deploy Hook** (33.3 s); live `/version` = `b8028b1…`, `/healthz` + `/readyz` 200, `/sessions` 401, preflight 204. `docker pull ghcr.io/nirajshaha/nightcli-server:sha-b8028b1` works anonymously.
+- Dependabot immediately opened update PRs (#31 actions, #32 bun group). Small follow-up docs PR merged → pipeline ran again end-to-end on the new merge commit.
+
+**Broke / surprises**
+- First Trivy scan failed the gate: **13 HIGH** in Alpine 3.24.4 base packages (`busybox`, openssl libs) — the floating base tag is not auto-patched; `apk upgrade --no-cache` in the runtime stage clears them.
+- `bun audit --audit-level=high` over all deps exits 1 with 4 HIGH in dev-only Prisma tooling (`effect`, `mysql2`); the CI gate uses `--production --audit-level=high`, which passes with only the 1 known low prod advisory (`@ai-sdk/provider-utils`).
+- The deploy hook returns 200/202 immediately while the old instance still answers `/healthz` — waiting for `/version` to equal the exact commit SHA (Render's `RENDER_GIT_COMMIT`) is what makes the post-deploy check honest.
+- Dependabot grouping everything produced a 34-update bun PR; grouping narrowed to minor/patch so majors open separately.
+- GitHub's `packages` REST API returned 403 with the local git-credential token (no packages scope); verified GHCR anonymously via `ghcr.io/token` + `docker pull` instead.
+
+**Revision question:** Why does the deploy job wait for `/version` to equal the workflow's commit SHA instead of just polling `/healthz` after calling the Render hook? What would a false green look like otherwise?
+
 ## 25 Dec 2026 — Session 10: deploy web to Vercel + close the live loop
 
 **Built**
