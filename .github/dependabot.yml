@@ -2,14 +2,16 @@ version: 2
 
 updates:
   # Bun workspace dependencies (text bun.lock; version updates only on GitHub).
+  # Group only minor/patch so major upgrades open as their own PRs.
   - package-ecosystem: "bun"
     directory: "/"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
     groups:
-      bun-dependencies:
+      bun-minor-and-patch:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   # GitHub Actions used by ci.yml and deploy.yml.
   - package-ecosystem: "github-actions"
@@ -17,8 +19,9 @@ updates:
     schedule:
       interval: "weekly"
     groups:
-      github-actions:
+      github-actions-minor-and-patch:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   # Base images in the server Dockerfile (oven/bun:1.5.0-alpine).
   - package-ecosystem: "docker"
