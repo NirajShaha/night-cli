@@ -206,9 +206,7 @@ export function DashboardShell({
                 NS
               </span>
             ) : (
-              <UserButton
-                appearance={{ elements: { avatarBox: "size-8" } }}
-              />
+              <UserButton />
             )}
           </div>
         </header>

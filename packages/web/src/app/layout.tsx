@@ -76,6 +76,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
+      data-scroll-behavior="smooth"
       className={`${geistSans.variable} ${geistMono.variable}`}
     >
       <body className="min-h-dvh bg-background font-sans text-foreground antialiased">
@@ -85,7 +86,12 @@ export default function RootLayout({
             theme: dark,
             variables: {
               colorPrimary: "#8b5cf6",
-              colorBackground: "transparent",
+              // Solid surface for Clerk popovers/modals (was "transparent",
+              // which let the page show through the UserButton menu).
+              colorBackground: "#111116",
+              colorForeground: "#fafafa",
+              colorMutedForeground: "#a1a1aa",
+              colorNeutral: "#fafafa",
               borderRadius: "0.75rem",
               fontFamily: "var(--font-geist-sans)",
             },
@@ -99,6 +105,17 @@ export default function RootLayout({
                 "bg-white text-zinc-950 hover:bg-zinc-200 font-medium",
               footerActionLink: "text-violet-300 hover:text-violet-200",
               footer: "bg-transparent",
+              // Avatar trigger + account popover (UserButton)
+              avatarBox: "size-8",
+              userButtonPopoverCard:
+                "overflow-hidden rounded-2xl border border-white/10 bg-[#111116] shadow-2xl shadow-black/60",
+              userButtonPopoverMain: "bg-transparent",
+              userButtonPopoverActions:
+                "gap-0.5 border-t border-white/[0.07] bg-transparent p-2",
+              userButtonPopoverActionButton:
+                "rounded-lg text-zinc-300 hover:bg-white/[0.06] hover:text-white",
+              userButtonPopoverActionButtonIconBox: "text-zinc-400",
+              userButtonPopoverFooter: "hidden!",
             },
           }}
         >
