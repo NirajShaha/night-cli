@@ -2,6 +2,25 @@
 
 Newest entries on top. 5–10 lines each: what I built, why, what broke, one revision question.
 
+## 25 Dec 2026 — Session 15: publish NightCLI v1.0.0 (README, retro, resume bullets, tag)
+
+**Built**
+- Root `README.md` rewritten from a setup stub into the project's front door: CI/Deploy/npm/license badges, live links, hero screenshot + screenshot table, Mermaid architecture diagram (CLI/web → Hono API → Neon/Clerk/Polar/Gemini+Groq; Actions → GHCR → Render; Sentry/UptimeRobot), repo layout, 3-command local run, hosted CLI quickstart, env table (names only), API surface + abuse limits + credit math, dashboard routes, testing, CI/CD, security, design decisions, honest limitations, docs index; MIT `LICENSE` added at repo root.
+- `docs/resume-bullets.md` (6 truthful bullets, interview talking points, "don't overclaim" list), `docs/retro.md` (what shipped, surprises with fixes, 5 things to do differently), `docs/launch-post.md` (LinkedIn draft).
+- `PROGRESS.md` complete (13/14 deferred, 15 done), learning-log entry, `AGENTS.md` state; annotated git tag **`v1.0.0`** pushed on the final merge commit.
+
+**Verified**
+- README links checked: every relative link exists (screenshots, docs, walkthrough video, env examples, LICENSE); facts match code/live (93 tests, 8 test files, rate limits, live `/version` + Sentry boolean, CD flow, known limitations).
+- `bun run test` (93 pass), typecheck, web lint pass; PR CI + Deploy PR image/Trivy green; merge pipeline green; tag `v1.0.0` points at the final `main` commit.
+
+**Broke / surprises**
+- README had been untouched since day 0 (6-line setup notes) — exactly the "write docs as you go" gap the retro calls out.
+- Plan asked for a 90-second demo/GIF + LinkedIn post; shipped the existing 33 s live walkthrough + a written launch-post draft instead of recording a duplicate video (documented honestly).
+- CLI `0.1.1` republish (post-audit deps) still needs npm staged-publish approval — listed under known limitations, not hidden.
+- Final PR count is 33 merged PRs (including early scaffold PRs #1–#5); corrected in the retro after checking the GitHub API instead of guessing.
+
+**Revision question:** Walk me through what happens between merging a PR to `main` and the new API being verified in production — and which check prevents a false "deployed" result?
+
 ## 25 Dec 2026 — Session 12: observability + runbook
 
 **Built**
