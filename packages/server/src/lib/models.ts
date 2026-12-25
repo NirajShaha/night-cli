@@ -133,6 +133,26 @@ function resolveSupportedChatModel(model: SupportedChatModel): ResolvedModel {
   }
 };
 
+export const MODEL_UNAVAILABLE_MESSAGE =
+  "This model isn't available on this server. Pick another model from /models.";
+
+/** True only when the provider key needed by this model exists in this environment. */
+export function isChatModelConfigured(modelId: string): boolean {
+  const model = findSupportedChatModel(modelId);
+  if (!model) return false;
+
+  switch (model.provider) {
+    case "anthropic":
+      return Boolean(env.ANTHROPIC_API_KEY);
+    case "openai":
+      return Boolean(env.OPENAI_API_KEY);
+    case "google":
+      return Boolean(env.GEMINI_API_KEY);
+    case "groq":
+      return Boolean(env.GROQ_API_KEY || env.GROQ_GEMINI_KEY);
+  }
+};
+
 export function isSupportedChatModel(modelId: string): modelId is SupportedChatModelId {
   return findSupportedChatModel(modelId) != null;
 };

@@ -13,6 +13,7 @@ COPY packages/cli/package.json packages/cli/package.json
 COPY packages/server/package.json packages/server/package.json
 COPY packages/shared/package.json packages/shared/package.json
 COPY packages/database/package.json packages/database/package.json
+COPY packages/web/package.json packages/web/package.json
 
 # --ignore-scripts: the server postinstall runs `prisma generate`, which needs the
 # Prisma schema copied below. We run it explicitly after COPY.

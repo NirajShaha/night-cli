@@ -2,6 +2,44 @@
 
 Newest entries on top. 5–10 lines each: what I built, why, what broke, one revision question.
 
+## 25 Dec 2026 — Session 8: Next.js dashboard scaffold + walkthrough video
+
+**Built**
+- API support for the web app: `lib/auth.ts` accepts Clerk `session_token` (browser) as well as `oauth_token` (CLI); `GET /billing/balance` (60/min per user) returns `{ credits }`; `GET /sessions` returns summaries `{ id, title, createdAt, updatedAt, messageCount, model, mode }` (from message metadata, no message content) with `limit` 1–100 (default 50) + `offset` 0–10000; `POST /chat` rejects models whose provider key is missing with a friendly 400 (`isChatModelConfigured`) and stream `onError` logs `chat_stream_failed` then returns one generic message; `/auth/callback` requires an integer port 1024–65535. **85 tests** (10 new), 690 `expect()` calls.
+- `packages/web`: Next.js 16.5.3 App Router, React 19.3.1, Tailwind CSS v4 (`@tailwindcss/turbopack`), shadcn `base-nova` (Base UI), Clerk 7.15.3 (`@clerk/themes` dark + custom appearance), SWR, typed Hono RPC client `hc<AppType>` (hono pinned to the server's 4.13.26) sending `Authorization: Bearer <Clerk token>`.
+- Landing (`/`): dark-first SaaS design — glass header, gradient/grid hero with a pure-CSS terminal mock, walkthrough video card + modal, 6 feature cards, 3-step quickstart, CTA, footer; light theme via `next-themes`; responsive at 375 px and 1440 px.
+- Auth + dashboard: `src/proxy.ts` = `clerkMiddleware()`; `/sign-in` + `/sign-up` catch-alls; `/dashboard` layout + page call `await auth.protect()`; sidebar/topbar shell (mobile Sheet); Overview fetched live via SWR (stat cards, recent sessions, 7-day activity bars, copy-command card, Buy credits / Billing portal buttons) with skeletons, error+retry and empty states; `/dashboard/settings` embeds Clerk `<UserProfile />`; `/sessions` and `/billing` are placeholders for Session 9; `/preview` (demo data, 404 in production) used for screenshots/video.
+- Walkthrough media: Playwright (Chrome channel, fake cursor, clipboard permission) recorded 1280×720 landing scroll + `/preview` copy-command click; ffmpeg trimmed the white intro, added fades, encoded H.264 MP4 (CRF 25, yuv420p, faststart) → `public/walkthrough.mp4` (31 s, 1.3 MB) + 1600×900 `walkthrough-poster.jpg`.
+- CI/scripts: `typecheck` and `build` include web; `lint:web`; Dockerfile copies `packages/web/package.json` for the frozen-lockfile install; CI passes dummy build-time Clerk env (valid-format `pk_test_…`).
+
+**Verified**
+- `bun run typecheck`, `bun run test` (85 pass), `bun run lint:web`, `bun run build` (cli + server + web) all pass. `next start` on :3002: `/` 200, `/preview` 404, `/dashboard` 307 → `/sign-in?redirect_url=…`, `/walkthrough.mp4` 200 (1,323,760 bytes), poster 200.
+- Playwright checks on the dev server: landing + dashboard at 1440×1000 and 375×812, light theme renders, video dialog opens → plays (`duration 31.04`, 1280×720, `readyState 4`) → Escape closes.
+- Not tested yet: signed-in flow with a real Clerk account against the live Render API (needs Vercel + Clerk redirect/CORS setup — Session 10).
+
+**Broke / surprises**
+- `@clerk/themes` 2.4.57: `baseTheme` is deprecated → `appearance={{ theme: dark }}`; `UserButton` dropped `afterSignOutUrl` → put it on `ClerkProvider`.
+- First `next dev` request returned 500 "Missing secretKey": `auth()` / `auth.protect()` are server-side and need `CLERK_SECRET_KEY` in `packages/web/.env.local` (never `NEXT_PUBLIC_*`).
+- `lucide-react` 1.x removed brand icons (no `Github` export) → small custom `GithubIcon` SVG; ESLint `react-hooks/set-state-in-effect` rejected `useEffect(() => setMounted(true))` → `useSyncExternalStore` mounted flag.
+- Web tsconfig needed `allowImportingTsExtensions` because `AppType` pulls in `@nightcli/database` sources that import with `.ts`; `zValidator("query")` on `GET /sessions` would have made the CLI's RPC `$get()` require an argument → parsed the query by hand.
+- Next's default `.gitignore` (`.env*`) also hid `.env.example` → added `!.env.example`; `next build` prerenders pages that construct `ClerkProvider`, so CI needs syntactically valid dummy Clerk keys (the placeholder pk must really be `pk_test_<base64>`).
+
+**Revision question:** Why does the API accept both Clerk `oauth_token` and `session_token`, and why must `GET /sessions` stay argument-free in its Hono RPC type for the CLI?
+
+## 25 Dec 2026 — Session 7: revision day (mock interview, no code changes)
+
+**Built**
+- Mock interview + revision notes kept outside the repo: `qa/nightcli/session-07-interview-qa.md` (8 rounds: architecture, auth, credits/Polar, AI/models, migrations, reliability/security, Docker/CI-CD, rapid-fire) plus a verified defect list and suggested fixes.
+- No application code changed. Triage: model-availability error + generic stream error + `/auth/callback` port validation + dashboard API additions → Session 8; CLI tool-call confirmation + first-message trim + CLI 0.1.1 republish → later sessions; gitleaks / `bun audit` / Trivy / Dependabot in CI → Session 11.
+
+**Why**
+- Explaining the system out loud and checking every claim against the code is how weak spots surface before an interviewer finds them.
+
+**Verified**
+- Defects in the Q&A were checked against the source and the live API; `main` = `8aefb18`; 75 tests at that point.
+
+**Revision question:** Where is the trust boundary in CLI login — why is the API's `/auth/callback` only a relay, and what does PKCE protect?
+
 ## 24 Dec 2026 — Security hardening (pulled forward from Session 12)
 
 **Built**

@@ -6,7 +6,8 @@ Scope: published CLI package `@nirajshaha/nightcli@0.1.0`, live API at <https://
 
 - **No secrets exposed.** Package contents, git history and API checks are clean.
 - **Dependencies:** `bun audit` found 82 advisories (2 critical, 29 high) — 71 fixed with in-range upgrades. One **low** production advisory remains (pinned by the AI SDK); the rest are dev-only Prisma CLI tooling.
-- **Resource-abuse protections added 24 Dec 2026:** per-user rate limits (chat 20/min, session-create 20/min, checkout 3/hour, portal 10/min), per-user daily chat cap (100) + global daily chat cap (300), input caps (title ≤ 200 chars, chat ≤ 100 messages and ≤ 200,000 chars of JSON), and a 10 s cache on `/readyz`. Limits are **in-memory** (single Render instance; reset on restart) — see §5. There are **no paid AI keys on Render**, so bill exposure is ₹0.
+- **Resource-abuse protections added 24 Dec 2026:** per-user rate limits (chat 20/min, session-create 20/min, checkout 3/hour, portal 10/min, balance 60/min), per-user daily chat cap (100) + global daily chat cap (300), input caps (title ≤ 200 chars, chat ≤ 100 messages and ≤ 200,000 chars of JSON), and a 10 s cache on `/readyz`. Limits are **in-memory** (single Render instance; reset on restart) — see §5. There are **no paid AI keys on Render**, so bill exposure is ₹0.
+- **Web dashboard support added 25 Dec 2026:** auth now accepts both CLI OAuth tokens and web Clerk session tokens; `GET /billing/balance` and paginated session summaries back the dashboard; unavailable models return a friendly `400` before any provider call; stream errors return a generic message (details only in logs); `/auth/callback` only relays to an integer port in 1024–65535. **85 tests.**
 
 ## 1. Secrets & published package
 
@@ -21,7 +22,8 @@ Scope: published CLI package `@nirajshaha/nightcli@0.1.0`, live API at <https://
 
 ## 2. API authentication & data isolation
 
-- Every protected route (`/sessions/*`, `/chat/*`, `/billing/checkout`, `/billing/portal`) runs `requireAuth`: Clerk OAuth access token validated per request (`acceptsToken: "oauth_token"`). Missing/invalid/expired → `401 {"error":"Unauthorized. Run /login to continue."}`.
+- Every protected route (`/sessions/*`, `/chat/*`, `/billing/checkout`, `/billing/portal`, `/billing/balance`) runs `requireAuth`: Clerk tokens validated per request — OAuth access token (CLI, PKCE login) or session token (web dashboard via `useAuth().getToken()`) are accepted, nothing else. Missing/invalid/expired → `401 {"error":"Unauthorized. Run /login to continue."}`.
+- `POST /chat` rejects a model whose provider key is absent on this server (`isChatModelConfigured`) with a friendly `400` before any session, credits or provider work. Stream failures send one generic message to the client; the provider error is logged server-side (`chat_stream_failed`) only.
 - Session queries are always scoped by `userId` (`findMany where userId`, `findUnique where { id, userId }`, chat loads the session with `{ id, userId }`). Tests prove another user's session returns 404.
 - No SQL string concatenation; Prisma query builders only. `/readyz` runs a constant `SELECT 1`.
 - Unknown errors → generic `500 {"error":"Internal server error"}`; details only in JSON logs (no tokens logged).
@@ -44,7 +46,7 @@ Live probes (24 Dec 2026):
 - **CORS disabled by default**; only explicit `CORS_ORIGIN` allowlist enables it (not set on Render).
 - 1 MB request body limit; zod validation on bodies; env validated at boot (fails fast).
 - `X-Request-Id` echoed only if it matches `^[A-Za-z0-9._:-]{8,128}$`, else replaced with a UUID (prevents log/header injection).
-- `/auth/callback` only ever redirects to `http://localhost:<port>/callback` (port must be a number from the base64 state); it is a relay, not an open redirect to external hosts. Low-risk hardening idea: also enforce port range 1024–65535.
+- `/auth/callback` only ever redirects to `http://localhost:<port>/callback`; `port` from the base64 state must be an integer in **1024–65535** (validated + tested 25 Dec 2026). It is a relay, not an open redirect to external hosts.
 
 ## 4. Dependency audit (`bun audit`, 24 Dec 2026)
 
@@ -90,11 +92,13 @@ After the upgrade: `bun run typecheck`, **57 tests**, `bun run build` all pass.
 | `POST /sessions` | 20/min per user | `429` + `Retry-After` |
 | `POST /billing/checkout` | 3/hour per user | `429` + `Retry-After` |
 | `POST /billing/portal` | 10/min per user | `429` + `Retry-After` |
+| `GET /billing/balance` | 60/min per user (each call queries Polar) | `429` + `Retry-After` |
+| `GET /sessions` | `limit` 1–100 (default 50), `offset` 0–10000; summaries only (no message content) | `400` |
 | `POST /sessions` title | 1–200 chars after trim | `400` |
 | `POST /chat` payload | ≤ 100 messages and ≤ 200,000 chars of JSON | `400` |
 | `GET /readyz` | result cached 10 s (1 DB query per 10 s max) | — |
 
-Tests: `rate-limit.test.ts`, `readiness.test.ts`, and route-level tests in `app.test.ts` (429 + `Retry-After`, per-user/global caps, title/message caps, cached readiness) — **75 tests total**.
+Tests: `rate-limit.test.ts`, `readiness.test.ts`, and route-level tests in `app.test.ts` (429 + `Retry-After`, per-user/global caps, title/message caps, cached readiness, balance, model availability, callback relay) — **85 tests total**.
 
 **Remaining notes / limitations:**
 
@@ -104,6 +108,7 @@ Tests: `rate-limit.test.ts`, `readiness.test.ts`, and route-level tests in `app.
 4. **CLI-side risk (for the user running it, not the server):** in **BUILD** mode, model tool calls execute automatically (`onToolCall` → `executeLocalTool`) with **no confirmation prompt**. `bash` runs `bash -c` with the user's permissions inside the project folder (no sandbox); file tools block `..` paths lexically, but symlinks or bash can escape. Recommendation: run the CLI in a project folder you trust or use Plan mode; an approval prompt for `bash`/write tools is a good future improvement (README warns about this).
 5. **CI gates (Session 11)** — run `gitleaks` (with `.gitleaks.toml`) and `bun audit --production` in CI; enable GitHub Dependabot alerts.
 6. The published CLI `0.1.0` was built before the dependency upgrade (bundles old `zod`/`react-router`); the server is patched. Republish as `0.1.1` when convenient.
+7. **Dashboard specifics (25 Dec 2026):** the browser sends a Clerk **session token**; `CORS_ORIGIN` on Render must be set to the deployed web origin in Session 10 before the browser can read API responses. `GET /sessions` and `GET /billing/balance` are not rate-limited globally beyond per-user limits; they return metadata only (session summaries without message text).
 
 ## 6. Rotation / incident checklist
 

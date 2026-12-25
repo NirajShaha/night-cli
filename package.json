@@ -6,10 +6,13 @@
   "scripts": {
     "dev:cli": "bun run --watch packages/cli/src/index.tsx",
     "dev:server": "bun run --hot packages/server/src/index.ts",
+    "dev:web": "bun run --cwd packages/web dev",
     "build:cli": "bun run --filter @nirajshaha/nightcli build",
     "build:server": "bun run --cwd packages/server build",
-    "build": "bun run build:cli && bun run build:server",
-    "typecheck": "tsc --noEmit -p packages/shared/tsconfig.json && tsc --noEmit -p packages/server/tsconfig.json && tsc --noEmit -p packages/cli/tsconfig.json",
+    "build:web": "bun run --cwd packages/web build",
+    "build": "bun run build:cli && bun run build:server && bun run build:web",
+    "typecheck": "tsc --noEmit -p packages/shared/tsconfig.json && tsc --noEmit -p packages/server/tsconfig.json && tsc --noEmit -p packages/cli/tsconfig.json && tsc --noEmit -p packages/web/tsconfig.json",
+    "lint:web": "bun run --cwd packages/web lint",
     "test": "bun test",
     "link:cli": "bun run build:cli && cd packages/cli && bun link"
   },

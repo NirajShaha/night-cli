@@ -16,6 +16,13 @@ process.env.POLAR_SERVER = "sandbox";
 process.env.PORT = "3000";
 process.env.CORS_ORIGIN = "https://dashboard.test, https://preview.test";
 
+// Provider keys: the public demo has Gemini + Groq only.
+process.env.GEMINI_API_KEY = "test-gemini-key";
+process.env.GROQ_GEMINI_KEY = "test-groq-key";
+delete process.env.OPENAI_API_KEY;
+delete process.env.ANTHROPIC_API_KEY;
+delete process.env.GROQ_API_KEY;
+
 // ---------------------------------------------------------------------------
 // Fakes. They must be registered BEFORE importing the app, because routes
 // import these modules at load time.
@@ -41,9 +48,12 @@ const fakeDb = {
   },
   session: {
     findMany: async (args: any) => {
+      const skip = args?.skip ?? 0;
+      const take = args?.take ?? Number.MAX_SAFE_INTEGER;
       const rows = sessions
         .filter((session) => session.userId === args?.where?.userId)
-        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(skip, skip + take);
 
       const select = args?.select as Record<string, boolean> | undefined;
       if (!select) return rows;
@@ -207,7 +217,7 @@ describe("authentication (requireAuth)", () => {
 // ---------------------------------------------------------------------------
 
 describe("GET /sessions", () => {
-  test("returns only the caller's sessions, newest first, with list fields only", async () => {
+  test("returns only the caller's sessions, newest first, as summaries without message content", async () => {
     addSession({
       id: "s_old",
       userId: "user_1",
@@ -231,9 +241,74 @@ describe("GET /sessions", () => {
     const res = await makeRequest("/sessions", { token: "user_1-token" });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual([
-      { id: "s_new", title: "New chat", createdAt: "2026-12-02T10:00:00.000Z" },
-      { id: "s_old", title: "Old chat", createdAt: "2026-12-01T10:00:00.000Z" },
+      {
+        id: "s_new",
+        title: "New chat",
+        createdAt: "2026-12-02T10:00:00.000Z",
+        updatedAt: "2026-12-02T10:00:00.000Z",
+        messageCount: 0,
+        model: null,
+        mode: null,
+      },
+      {
+        id: "s_old",
+        title: "Old chat",
+        createdAt: "2026-12-01T10:00:00.000Z",
+        updatedAt: "2026-12-01T10:00:00.000Z",
+        messageCount: 1,
+        model: null,
+        mode: null,
+      },
     ]);
+  });
+
+  test("derives model, mode and message count; supports limit/offset", async () => {
+    addSession({
+      id: "s_1",
+      userId: "user_1",
+      title: "First",
+      createdAt: new Date("2026-12-01T10:00:00.000Z"),
+      messages: [
+        { id: "m1", role: "user", parts: [], metadata: { mode: "BUILD", model: "gemini-3.5-flash-lite" } },
+      ],
+    });
+    addSession({
+      id: "s_2",
+      userId: "user_1",
+      title: "Second",
+      createdAt: new Date("2026-12-02T10:00:00.000Z"),
+      messages: [
+        { id: "m1", role: "user", parts: [], metadata: { mode: "PLAN", model: "openai/gpt-oss-120b" } },
+        { id: "m2", role: "assistant", parts: [], metadata: { mode: "PLAN", model: "openai/gpt-oss-120b" } },
+      ],
+    });
+    addSession({
+      id: "s_3",
+      userId: "user_1",
+      title: "Third",
+      createdAt: new Date("2026-12-03T10:00:00.000Z"),
+    });
+
+    const page = await makeRequest("/sessions?limit=1&offset=1", { token: "user_1-token" });
+    expect(page.status).toBe(200);
+    expect(await page.json()).toEqual([
+      {
+        id: "s_2",
+        title: "Second",
+        createdAt: "2026-12-02T10:00:00.000Z",
+        updatedAt: "2026-12-02T10:00:00.000Z",
+        messageCount: 2,
+        model: "openai/gpt-oss-120b",
+        mode: "PLAN",
+      },
+    ]);
+
+    const invalid = await makeRequest("/sessions?limit=0", { token: "user_1-token" });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toEqual({ error: "Invalid query parameters" });
+
+    const nonNumeric = await makeRequest("/sessions?offset=abc", { token: "user_1-token" });
+    expect(nonNumeric.status).toBe(400);
   });
 
   test("returns an empty list for a user with no sessions", async () => {
@@ -802,5 +877,120 @@ describe("input caps", () => {
 
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "Invalid request body" });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Web dashboard support (Session 8): balance endpoint, friendly model errors,
+// auth callback hardening
+// ---------------------------------------------------------------------------
+
+describe("GET /billing/balance (Session 8)", () => {
+  test("requires auth", async () => {
+    const res = await makeRequest("/billing/balance");
+    expect(res.status).toBe(401);
+  });
+
+  test("returns the Polar credits balance for the caller", async () => {
+    polarState.balance = 321;
+
+    const res = await makeRequest("/billing/balance", { token: "user_2-token" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ credits: 321 });
+  });
+
+  test("returns 503 when Polar fails", async () => {
+    polarState.failBalanceCheck = true;
+    const originalError = console.error;
+    console.error = () => {};
+
+    try {
+      const res = await makeRequest("/billing/balance", { token: "user_1-token" });
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({
+        error: "Unable to fetch credits balance right now.",
+      });
+    } finally {
+      console.error = originalError;
+    }
+  });
+});
+
+describe("model availability before calling the AI provider (Session 8)", () => {
+  test("returns a friendly 400 for a model without a configured key", async () => {
+    polarState.balance = 100;
+
+    const res = await makeRequest("/chat", {
+      method: "POST",
+      token: "user_1-token",
+      body: {
+        id: "s_any",
+        messages: [{ id: "m1", role: "user", parts: [] }],
+        mode: "BUILD",
+        model: "claude-opus-4-6",
+      },
+    });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: "This model isn't available on this server. Pick another model from /models.",
+    });
+  });
+
+  test("configured Gemini model still requires credits (402, not a model error)", async () => {
+    polarState.balance = 0;
+
+    const res = await makeRequest("/chat", {
+      method: "POST",
+      token: "user_1-token",
+      body: {
+        id: "s_any",
+        messages: [{ id: "m1", role: "user", parts: [] }],
+        mode: "BUILD",
+        model: "gemini-3.5-flash-lite",
+      },
+    });
+
+    expect(res.status).toBe(402);
+  });
+});
+
+describe("auth callback relay (Session 8 hardening)", () => {
+  const encodeState = (value: unknown) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+
+  test("relays a valid state to the loopback CLI port", async () => {
+    const state = encodeState({ port: 4567, nonce: "n" });
+
+    const res = await app.request(`/auth/callback?code=abc&state=${state}`);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(
+      `http://localhost:4567/callback?code=abc&state=${state}`,
+    );
+  });
+
+  test("rejects missing parameters and invalid state", async () => {
+    const missing = await app.request("/auth/callback");
+    expect(missing.status).toBe(400);
+    expect(await missing.text()).toBe("Missing authorization code or state");
+
+    const invalid = await app.request("/auth/callback?code=x&state=not-base64-json");
+    expect(invalid.status).toBe(400);
+    expect(await invalid.text()).toBe("Invalid authentication state");
+  });
+
+  test("rejects ports outside 1024-65535, non-integers and non-numbers", async () => {
+    for (const port of [80, 65536, 4567.5, "4567", -1]) {
+      const state = encodeState({ port, nonce: "n" });
+      const res = await app.request(`/auth/callback?code=abc&state=${state}`);
+      expect(res.status).toBe(400);
+      expect(await res.text()).toBe("Invalid authentication state");
+    }
+  });
+
+  test("passes through an OAuth error parameter", async () => {
+    const res = await app.request("/auth/callback?error=access_denied");
+    expect(res.status).toBe(400);
+    expect(await res.text()).toBe("access_denied");
   });
 });
