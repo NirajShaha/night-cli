@@ -61,6 +61,16 @@ if (corsOrigins.length > 0) {
 // Liveness: the process is up and serving HTTP. No dependencies.
 app.get("/healthz", (c) => c.json({ status: "ok" }));
 
+// Deploy metadata: the commit SHA this instance runs. Render injects
+// RENDER_GIT_COMMIT at build and runtime for Git-backed services; anything
+// that is not a hex SHA is ignored.
+app.get("/version", (c) => {
+  const commit = process.env.RENDER_GIT_COMMIT?.trim();
+  return c.json({
+    commit: commit && /^[0-9a-f]{7,40}$/i.test(commit) ? commit : null,
+  });
+});
+
 // Readiness: can we serve real traffic? For now that means the database answers.
 app.get("/readyz", async (c) => {
   const result = await readinessProbe.run();

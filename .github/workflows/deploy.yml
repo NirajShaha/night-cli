@@ -1,0 +1,154 @@
+name: Deploy
+
+# PRs: build the server image and scan it with Trivy (no push, no deploy).
+# Push to main / manual dispatch: build + scan, push to GHCR (sha-<short> + latest),
+# trigger Render via its deploy hook, then wait until Render serves this exact commit
+# and smoke-test the live API.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# One production deploy at a time; PR runs are cancelled when a new commit is pushed.
+concurrency:
+  group: deploy-${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'production' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_NAME: ghcr.io/nirajshaha/nightcli-server
+  API_URL: https://nightcli-api-niraj.onrender.com
+
+jobs:
+  image:
+    name: build-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Build image (loaded locally, never pushed from PRs)
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: packages/server/Dockerfile
+          load: true
+          tags: nightcli-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan image with Trivy (HIGH/CRITICAL, fixed only)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: nightcli-api:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+          vuln-type: os,library
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image tags sha-<short> and latest
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          short_sha="${GITHUB_SHA:0:7}"
+          docker tag nightcli-api:ci "${IMAGE_NAME}:sha-${short_sha}"
+          docker tag nightcli-api:ci "${IMAGE_NAME}:latest"
+          docker push "${IMAGE_NAME}:sha-${short_sha}"
+          docker push "${IMAGE_NAME}:latest"
+          {
+            echo "### Server image pushed"
+            echo ""
+            echo "- \`${IMAGE_NAME}:sha-${short_sha}\`"
+            echo "- \`${IMAGE_NAME}:latest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: deploy
+    needs: image
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Trigger Render deploy hook
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RENDER_DEPLOY_HOOK_URL}" ]; then
+            echo "::error::RENDER_DEPLOY_HOOK_URL repository secret is not set"
+            exit 1
+          fi
+          status=$(curl -sS -o /tmp/render-deploy.json -w "%{http_code}" -X POST "$RENDER_DEPLOY_HOOK_URL")
+          echo "Render deploy hook responded HTTP ${status}"
+          # 200 = deploy started, 202 = queued behind a running deploy. Never echo the URL.
+          if [ "$status" != "200" ] && [ "$status" != "202" ]; then
+            head -c 500 /tmp/render-deploy.json || true
+            exit 1
+          fi
+
+      - name: Wait for the deployed commit to go live
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          echo "Waiting for Render to serve commit ${EXPECTED_SHA:0:7} ..."
+          for attempt in $(seq 1 36); do
+            sleep 10
+            body=$(curl -s --max-time 20 "${API_URL}/version" || true)
+            commit=$(printf '%s' "$body" | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p')
+            health=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "${API_URL}/healthz" || true)
+            echo "attempt ${attempt}: /healthz=${health} /version=${body:-<no response>}"
+            if [ "${commit}" = "${EXPECTED_SHA}" ] && [ "${health}" = "200" ]; then
+              echo "New commit is live."
+              exit 0
+            fi
+          done
+          echo "::error::Render did not serve commit ${EXPECTED_SHA:0:7} within 6 minutes"
+          exit 1
+
+      - name: Smoke test the deployed API
+        run: |
+          set -euo pipefail
+          health=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "${API_URL}/healthz")
+          ready=$(curl -s -o /dev/null -w "%{http_code}" --max-time 40 "${API_URL}/readyz")
+          sessions=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "${API_URL}/sessions")
+          preflight=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 -X OPTIONS \
+            -H "Origin: https://nightcli-web.vercel.app" \
+            -H "Access-Control-Request-Method: GET" \
+            -H "Access-Control-Request-Headers: authorization" \
+            "${API_URL}/billing/balance")
+          echo "/healthz=${health} /readyz=${ready} /sessions=${sessions} preflight=${preflight}"
+          test "${health}" = "200"
+          test "${ready}" = "200"
+          test "${sessions}" = "401"
+          test "${preflight}" = "204"
+          {
+            echo "### Post-deploy smoke test"
+            echo ""
+            echo "| Check | Result |"
+            echo "|---|---|"
+            echo "| \`GET /healthz\` | \`${health}\` |"
+            echo "| \`GET /readyz\` | \`${ready}\` |"
+            echo "| \`GET /sessions\` without token | \`${sessions}\` |"
+            echo "| CORS preflight from Vercel origin | \`${preflight}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
