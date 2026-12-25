@@ -111,7 +111,7 @@ export const DEMO_SESSION_DETAIL: SessionDetail = {
         },
         {
           type: "text",
-          text: "Done. `requireAuth` now accepts Clerk OAuth tokens from the CLI and session tokens from the dashboard, and rejects everything else with a 401. Two new tests cover the session-token path and the invalid-token path.",
+          text: "Done. `requireAuth` now accepts **Clerk OAuth tokens** from the CLI and **session tokens** from the dashboard, and rejects everything else with a 401. Two new tests cover the session-token path and the invalid-token path.",
         },
       ],
       metadata: {
