@@ -34,7 +34,7 @@ export function DemoVideo() {
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-violet-400 opacity-75" />
             <span className="relative inline-flex size-1.5 rounded-full bg-violet-400" />
           </span>
-          Product walkthrough · 0:31
+          Product walkthrough · 0:33
         </span>
         <span className="absolute inset-0 flex items-center justify-center">
           <span className="flex size-16 items-center justify-center rounded-full bg-white text-zinc-950 shadow-[0_8px_40px_-4px_rgba(255,255,255,0.45)] transition-transform duration-300 group-hover:scale-110 sm:size-20">
