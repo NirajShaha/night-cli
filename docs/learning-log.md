@@ -2,6 +2,31 @@
 
 Newest entries on top. 5–10 lines each: what I built, why, what broke, one revision question.
 
+## 25 Dec 2026 — Session 9: full dashboard screens + per-reply credit recording
+
+**Built**
+- Server: `POST /chat` resolves `await result.totalUsage` inside `toUIMessageStreamResponse.onFinish` (streamed finish metadata is written before usage exists) and stores `usage` + `credits` in the saved assistant message metadata; passes `generateMessageId` so replies get real ids instead of `""`. `GET /sessions` summaries add `creditsUsed` (sum of positive numeric `metadata.credits`). Fixed float noise in `convertUsdToCredits` (0.28 / 0.01 = 28.000000000000004 billed 29 → round the ratio to 6 decimals first). **88 tests** (chat persistence + ingest, usage-unavailable fallback, float-noise case; summary assertions extended).
+- Web **Sessions**: `/dashboard/sessions` paginated list (10/page via `GET /sessions?limit&offset`, plain fetch with Bearer since the route stays arg-free in RPC types); shared `SessionRow` (now used by Overview too, linking to detail) shows model, mode, time, message count, credits; Previous/Next with `keepPreviousData`; skeleton, empty and error+retry states.
+- Web **Session detail**: `/dashboard/sessions/[id]` fetches `GET /sessions/:id`; transcript bubbles with model/mode/credits/duration/tokens, tool-call rows (name, path/command summary, done/failed/pending), reasoning in `<details>`, 404-specific view, skeleton and error+retry.
+- Web **Credits & billing**: `/dashboard/billing` live balance (credits + USD), Buy credits / Open billing portal via shared `usePolarRedirect` hook (Overview uses it too), "How credits work", sandbox test-card notes, CLI `/upgrade` + `/usage` hints.
+- Web **Settings**: account summary card from Clerk `currentUser()` (name, email, user ID) + full-width `<UserProfile />`.
+- Dev preview: `/preview?view=overview|sessions|session|billing` with `lib/demo.ts` (23 demo sessions → 3 pages, 6-message transcript, balance); shell highlights `activeHref` and shows a "preview" badge only in preview; added `src/app/icon.svg` favicon; removed `section-placeholder.tsx`.
+
+**Verified**
+- `bun run typecheck`, `bun run test` (**88 pass**), `bun run lint:web`, `bun run build` (cli + server + web) all pass.
+- Playwright on the dev server: previews at 1440×1000 and 375×812 (dark + light), pagination clicks (10 → 10 → 3 rows, Next disabled on the last page, Previous works), mobile nav sheet, **zero console errors / failed requests** on `/`, all `/preview` views and `/sign-in`; signed-out `/dashboard/sessions`, `/dashboard/sessions/demo_1`, `/dashboard/billing`, `/dashboard/settings` all 307 → sign-in.
+- Real AI SDK check (temp script with `MockLanguageModelV3` + `simulateReadableStream`): `await result.totalUsage` inside `toUIMessageStreamResponse.onFinish` resolves to full usage; `generateMessageId` sets `responseMessage.id`.
+- Not tested live yet: signed-in pages against Render (needs Vercel + `CORS_ORIGIN` + Clerk origins in Session 10); new chats will show real `creditsUsed` after that.
+
+**Broke / surprises**
+- Stored assistant messages had `id: ""` (AI SDK default without `generateMessageId`) — duplicate React keys and ambiguous message matching; fixed with `generateMessageId: () => crypto.randomUUID()` and id+index keys in the transcript.
+- The Session 8 code set `completedUsage` in `streamText.onFinish`, which ran after `messageMetadata({ part: finish })` had already produced metadata, so `usage` was never saved; resolving `totalUsage` inside the response `onFinish` fixes persistence and ingestion timing.
+- Float noise in credits: an exact $0.28 became 29 credits via `Math.ceil(0.28 / 0.01)`; rounding the credit ratio to 6 decimals before `ceil` fixes it (partial credits still round up).
+- The only console 404 was the missing favicon (`src/app/icon.svg`).
+- `GET /sessions` stays argument-free in Hono RPC for the CLI, so the paginated list in the web uses a small `fetch` with `limit`/`offset` and the same Bearer token.
+
+**Revision question:** Why is `result.totalUsage` resolved in `toUIMessageStreamResponse`'s `onFinish` instead of `messageMetadata`, and why must the server (not the client) compute and store `credits`?
+
 ## 25 Dec 2026 — Session 8: Next.js dashboard scaffold + walkthrough video
 
 **Built**
