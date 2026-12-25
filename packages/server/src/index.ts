@@ -95,6 +95,7 @@ app.use("/sessions/*", requireAuth);
 app.use("/chat/*", requireAuth);
 app.use("/billing/checkout", requireAuth);
 app.use("/billing/portal", requireAuth);
+app.use("/billing/balance", requireAuth);
 
 const routes = app
   .route("/auth", auth)

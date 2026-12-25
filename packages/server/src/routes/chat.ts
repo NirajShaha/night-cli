@@ -28,7 +28,12 @@ import {
 import { calculateCreditsForUsage } from "../lib/credits";
 import { ingestAiUsage } from "../lib/polar";
 import { log, serializeError } from "../lib/logger";
-import { isSupportedChatModel, resolveChatModel } from "../lib/models";
+import {
+  isChatModelConfigured,
+  isSupportedChatModel,
+  MODEL_UNAVAILABLE_MESSAGE,
+  resolveChatModel,
+} from "../lib/models";
 
 type ChatMessageMetadata = {
   mode?: ModeType;
@@ -91,6 +96,10 @@ const app = new Hono<AuthenticatedEnv>()
     async (c) => {
       const userId = c.get("userId");
       const { id, messages, mode, model } = c.req.valid("json");
+
+      if (!isChatModelConfigured(model)) {
+        return c.json({ error: MODEL_UNAVAILABLE_MESSAGE }, 400);
+      }
 
       const session = await db.session.findUnique({
         where: { id, userId },
@@ -193,7 +202,16 @@ const app = new Hono<AuthenticatedEnv>()
           }
         },
         onError(error) {
-          return error instanceof Error ? error.message : String(error);
+          // Log details for us, return a generic message: raw provider errors
+          // can contain env var names or upstream messages.
+          log("error", "chat_stream_failed", {
+            requestId: c.get("requestId"),
+            userId,
+            sessionId: id,
+            model,
+            error: serializeError(error),
+          });
+          return "The AI provider failed to respond. Please try again.";
         },
       });
     },

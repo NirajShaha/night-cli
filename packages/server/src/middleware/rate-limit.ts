@@ -13,6 +13,7 @@ export const LIMITS = {
   sessionsCreatePerMinute: 20,
   checkoutPerHour: 3,
   portalPerMinute: 10,
+  balancePerMinute: 60,
 } as const;
 
 type Limiter = { consume(key: string): { allowed: boolean; retryAfterSeconds: number } };
@@ -39,6 +40,7 @@ export const limiters = {
   sessionsCreatePerMinute: sliding(LIMITS.sessionsCreatePerMinute, MINUTE_MS),
   checkoutPerHour: sliding(LIMITS.checkoutPerHour, HOUR_MS),
   portalPerMinute: sliding(LIMITS.portalPerMinute, MINUTE_MS),
+  balancePerMinute: sliding(LIMITS.balancePerMinute, MINUTE_MS),
 };
 
 function enforce(
@@ -84,6 +86,10 @@ export const checkoutRateLimit = enforce(limiters.checkoutPerHour, {
 });
 
 export const portalRateLimit = enforce(limiters.portalPerMinute, {
+  key: (userId) => userId,
+});
+
+export const balanceRateLimit = enforce(limiters.balancePerMinute, {
   key: (userId) => userId,
 });
 
