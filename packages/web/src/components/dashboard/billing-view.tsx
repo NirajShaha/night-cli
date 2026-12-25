@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { readError, useApiClient } from "@/lib/api";
-import { creditsToUsd, formatCredits } from "@/lib/format";
+import { formatCredits } from "@/lib/format";
 import { usePolarRedirect } from "@/lib/use-polar";
 
 const COMMAND = "bunx @nirajshaha/nightcli";
@@ -33,8 +33,8 @@ const COMMAND = "bunx @nirajshaha/nightcli";
 const CREDIT_FACTS: Array<{ icon: LucideIcon; title: string; text: string }> = [
   {
     icon: Coins,
-    title: "1 credit = $0.01",
-    text: "Your balance is shown in credits and in dollars.",
+    title: "Credits are a usage unit",
+    text: "1 credit covers about $0.01 of model usage. They have no cash value in sandbox.",
   },
   {
     icon: Sparkles,
@@ -55,7 +55,7 @@ const BUY_STEPS = [
   },
   {
     title: "Pay with the test card",
-    text: "Sandbox mode — 4242 4242 4242 4242, any future date, any CVC.",
+    text: "Sandbox pack: 1,000 test credits for a $20 test charge (no real money) — card 4242 4242 4242 4242, any future date, any CVC.",
   },
   {
     title: "Credits arrive automatically",
@@ -139,14 +139,15 @@ export function BillingView({ demo }: { demo?: { credits: number } }) {
               )}
               {credits !== undefined && !loading ? (
                 <span className="pb-1.5 text-sm text-muted-foreground">
-                  credits · {creditsToUsd(credits)}
+                  credits
                 </span>
               ) : null}
             </div>
 
             <p className="mt-2 max-w-md text-xs leading-relaxed text-muted-foreground">
-              1 credit = $0.01. Credits are spent automatically as you chat in
-              the CLI and have no cash value in sandbox.
+              Credits are spent automatically as you chat in the CLI. Each
+              reply is billed from its token usage (about $0.01 per credit),
+              minimum 1 credit — credits have no cash value in sandbox.
             </p>
 
             <div className="mt-6 flex flex-col gap-2 sm:flex-row">

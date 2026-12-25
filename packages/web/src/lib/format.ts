@@ -2,10 +2,6 @@ export function formatCredits(credits: number) {
   return new Intl.NumberFormat("en-US").format(credits);
 }
 
-export function creditsToUsd(credits: number) {
-  return `$${(credits / 100).toFixed(2)}`;
-}
-
 export function formatDate(iso: string) {
   return new Intl.DateTimeFormat("en-US", {
     month: "short",

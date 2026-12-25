@@ -31,7 +31,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { readError, useApiClient, type SessionSummary } from "@/lib/api";
 import type { OverviewDemo } from "@/lib/demo";
 import {
-  creditsToUsd,
   formatCredits,
   shortModelName,
 } from "@/lib/format";
@@ -278,10 +277,7 @@ export function Overview({ demo }: { demo?: OverviewDemo }) {
           value={credits !== undefined ? formatCredits(credits) : "—"}
           hint={
             credits !== undefined ? (
-              <>
-                {creditsToUsd(credits)} ·{" "}
-                <span className="text-muted-foreground/80">sandbox</span>
-              </>
+              "Polar sandbox · no cash value"
             ) : balanceError ? (
               "Balance unavailable"
             ) : undefined
