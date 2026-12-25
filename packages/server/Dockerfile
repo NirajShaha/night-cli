@@ -40,8 +40,10 @@ RUN bun run --cwd packages/database db:generate \
 FROM oven/bun:1.5.0-alpine AS runner
 WORKDIR /app
 
-# Run as a non-root user (principle of least privilege).
-RUN addgroup -S app && adduser -S app -G app
+# Apply Alpine security updates at build time (the CI Trivy gate blocks HIGH/CRITICAL),
+# then run as a non-root user (principle of least privilege).
+RUN apk upgrade --no-cache \
+  && addgroup -S app && adduser -S app -G app
 
 COPY --from=builder --chown=app:app /app/packages/server/dist/index.js ./index.js
 

@@ -613,6 +613,29 @@ describe("health endpoints", () => {
     expect(await res.json()).toEqual({ status: "ok" });
   });
 
+  test("GET /version exposes a valid Render commit SHA and ignores junk", async () => {
+    const original = process.env.RENDER_GIT_COMMIT;
+    try {
+      delete process.env.RENDER_GIT_COMMIT;
+      const none = await makeRequest("/version");
+      expect(none.status).toBe(200);
+      expect(await none.json()).toEqual({ commit: null });
+
+      process.env.RENDER_GIT_COMMIT = "152e32501e4d58a57f45ce1d1d599b824a5ba7ce";
+      const live = await makeRequest("/version");
+      expect(await live.json()).toEqual({
+        commit: "152e32501e4d58a57f45ce1d1d599b824a5ba7ce",
+      });
+
+      process.env.RENDER_GIT_COMMIT = "not-a-sha";
+      const invalid = await makeRequest("/version");
+      expect(await invalid.json()).toEqual({ commit: null });
+    } finally {
+      if (original === undefined) delete process.env.RENDER_GIT_COMMIT;
+      else process.env.RENDER_GIT_COMMIT = original;
+    }
+  });
+
   test("GET /readyz returns ok when the database answers", async () => {
     const res = await makeRequest("/readyz");
     expect(res.status).toBe(200);
