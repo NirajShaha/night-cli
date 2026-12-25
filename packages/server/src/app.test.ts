@@ -619,17 +619,24 @@ describe("health endpoints", () => {
       delete process.env.RENDER_GIT_COMMIT;
       const none = await makeRequest("/version");
       expect(none.status).toBe(200);
-      expect(await none.json()).toEqual({ commit: null });
+      expect(await none.json()).toEqual({
+        commit: null,
+        monitoring: { sentry: false },
+      });
 
       process.env.RENDER_GIT_COMMIT = "152e32501e4d58a57f45ce1d1d599b824a5ba7ce";
       const live = await makeRequest("/version");
       expect(await live.json()).toEqual({
         commit: "152e32501e4d58a57f45ce1d1d599b824a5ba7ce",
+        monitoring: { sentry: false },
       });
 
       process.env.RENDER_GIT_COMMIT = "not-a-sha";
       const invalid = await makeRequest("/version");
-      expect(await invalid.json()).toEqual({ commit: null });
+      expect(await invalid.json()).toEqual({
+        commit: null,
+        monitoring: { sentry: false },
+      });
     } finally {
       if (original === undefined) delete process.env.RENDER_GIT_COMMIT;
       else process.env.RENDER_GIT_COMMIT = original;

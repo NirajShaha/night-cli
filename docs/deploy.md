@@ -28,6 +28,8 @@
 | `GEMINI_API_KEY` | Google AI Studio key |
 | `GROQ_API_KEY` | Groq key (local `.env` stores it as `GROQ_GEMINI_KEY`) |
 | `CORS_ORIGIN` | `https://nightcli-web.vercel.app` (lets the browser dashboard call the API; add preview origins comma-separated if needed) |
+| `SENTRY_DSN` | optional — Sentry ingest key for project `nightcli-api` (errors only; release = `RENDER_GIT_COMMIT`) |
+| `SENTRY_ENVIRONMENT` | optional — defaults to `production` when `NODE_ENV=production` (Render) |
 
 **Deliberately NOT set on Render:** `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` (local-only models), `DIRECT_URL` (migrations only), `PORT`, `CLERK_OAUTH_*` (CLI-only), `API_URL` (CLI-only). Never set `NODE_TLS_REJECT_UNAUTHORIZED`.
 
@@ -62,7 +64,18 @@ curl.exe -s -i -X OPTIONS "$base/billing/balance" `
 
 `/auth/callback?code=x&state=<base64url {"port":4567,"nonce":"x"}>` → `302` to `http://localhost:4567/callback?...`; missing/invalid params → `400`.
 
-`GET /version` → `{ "commit": "<RENDER_GIT_COMMIT>" }` (or `null` when the variable is missing/not a hex SHA). Render injects `RENDER_GIT_COMMIT` for Git-backed services; the Deploy workflow polls this endpoint to confirm the new commit is actually live before smoke-testing.
+`GET /version` → `{ "commit": "<RENDER_GIT_COMMIT>", "monitoring": { "sentry": true } }` (commit is `null` when the variable is missing/invalid; `sentry` shows whether the Sentry SDK is initialised with a DSN). Render injects `RENDER_GIT_COMMIT` for Git-backed services; the Deploy workflow polls this endpoint to confirm the new commit is actually live before smoke-testing.
+
+## Observability (Session 12)
+
+| What | Where | Notes |
+|---|---|---|
+| Error tracking (API) | Sentry org `nightcli`, project **`nightcli-api`** — https://nightcli.sentry.io | `@sentry/bun@11.29.0`; enabled only when `SENTRY_DSN` is set; `release` = `RENDER_GIT_COMMIT` (Render) or `SENTRY_RELEASE`; `environment` = `production`/`development` or `SENTRY_ENVIRONMENT`; `tracesSampleRate: 0`, `sendDefaultPii: false` (errors only). Captured: unhandled route errors, `chat_stream_failed` (provider failures), `chat_usage_unavailable`, `credits_calculation_failed`, `polar_usage_ingest_failed`, `balance_fetch_failed`. Context = `request_id`, `user_id`, `area`, `model`, `sessionId` — never prompts, tokens or emails. |
+| Uptime monitoring | UptimeRobot (free plan, 5-minute HTTP checks, email alerts) | Monitors: `https://nightcli-api-niraj.onrender.com/healthz` and `https://nightcli-web.vercel.app`. Render Free sleeps after 15 min idle, so one slow check can happen on wake-up — verify manually before reacting. |
+| Structured logs | Render → `nightcli-api-niraj` → Logs | One JSON line per request with `requestId`, `method`, `path`, `status`, `durationMs` (+ `X-Request-Id` response header). |
+| Runbook | [`docs/runbook.md`](runbook.md) | Deploy, rollback, secret rotation, Neon restore, incident checklist, known limits. |
+
+Sentry browser SDK is intentionally skipped (plan's "server only is enough"); web build/runtime errors surface in Vercel logs. Verified 25 Dec 2026: Sentry DSN event received (`BUN-1`, local verification) and production `/version` reports `monitoring.sentry: true` after the Sentry deploy.
 
 ## CD pipeline — GitHub Actions → GHCR → Render (Session 11)
 
@@ -169,6 +182,8 @@ Neon already has `20261224112713_init` recorded in `_prisma_migrations` (baselin
 | Trivy gate fails on `build-image` | New HIGH/CRITICAL fixable CVE in the base image or a package: bump the base image / dependencies or add `apk upgrade` (already in the runtime stage). |
 | GHCR push `403` / `denied` | Workflow needs `packages: write` (set on the `build-image` job) and the package must be linked to the repo. Public packages can be pulled anonymously. |
 | Dependabot PR is huge | `bun` and `github-actions` groups include only minor/patch; major bumps open separately. |
+| Sentry issue missing / `/version` shows `monitoring.sentry: false` | `SENTRY_DSN` missing or wrong in Render env, or the env change hasn't deployed yet; save env + redeploy, check Render logs for startup errors. |
+| UptimeRobot says down but manual curl works | Render Free cold start (30–60 s) or a single-region blip; check `/version`, Render logs, Sentry; confirm with a second manual check. |
 | Vercel build fails: `lockfile had changes, but lockfile is frozen` | Vercel container Bun is older than the lockfile — keep `bunx bun@1.5.0 install --frozen-lockfile` in `packages/web/vercel.json`. |
 | Vercel build fails: module not found `@nightcli/server` / `@nightcli/database` | Root Directory is `packages/web` but files outside the root are excluded — enable *Include source files outside of the Root Directory in the Build Step* in Vercel project settings. |
 | Dashboard shows "Failed to fetch" | `CORS_ORIGIN` on Render missing/wrong origin (check the preflight curl above), or `NEXT_PUBLIC_API_URL` wrong in Vercel (rebuild after changing `NEXT_PUBLIC_*`). |

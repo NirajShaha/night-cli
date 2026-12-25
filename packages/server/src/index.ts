@@ -8,6 +8,7 @@ import { db } from "@nightcli/database/client";
 
 import { parseCorsOrigins } from "./env";
 import { log, serializeError } from "./lib/logger";
+import { captureException, initSentry, isSentryEnabled } from "./lib/sentry";
 import { createReadinessProbe } from "./lib/readiness";
 import { requestIdMiddleware } from "./middleware/request-id";
 import { requestLogger } from "./middleware/request-logger";
@@ -30,6 +31,10 @@ export const readinessProbe = createReadinessProbe(
 );
 
 export const app = new Hono<AppEnv>();
+
+// Errors are reported to Sentry when SENTRY_DSN is set; without a DSN this
+// call is a no-op, so local development and tests need no Sentry account.
+initSentry(env);
 
 // Order matters: every response gets an id and a log line, even errors.
 app.use("*", requestIdMiddleware);
@@ -68,6 +73,7 @@ app.get("/version", (c) => {
   const commit = process.env.RENDER_GIT_COMMIT?.trim();
   return c.json({
     commit: commit && /^[0-9a-f]{7,40}$/i.test(commit) ? commit : null,
+    monitoring: { sentry: isSentryEnabled() },
   });
 });
 
@@ -97,6 +103,10 @@ app.onError((error, c) => {
   log("error", "unhandled_error", {
     requestId: c.get("requestId"),
     error: serializeError(error),
+  });
+  captureException(error, {
+    requestId: c.get("requestId"),
+    extra: { method: c.req.method, path: c.req.path },
   });
   return c.json({ error: "Internal server error" }, 500);
 });

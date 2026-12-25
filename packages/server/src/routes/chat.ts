@@ -28,6 +28,7 @@ import {
 import { calculateCreditsForUsage } from "../lib/credits";
 import { ingestAiUsage } from "../lib/polar";
 import { log, serializeError } from "../lib/logger";
+import { captureException } from "../lib/sentry";
 import {
   isChatModelConfigured,
   isSupportedChatModel,
@@ -184,6 +185,12 @@ const app = new Hono<AuthenticatedEnv>()
               model,
               error: serializeError(error),
             });
+            captureException(error, {
+              requestId: c.get("requestId"),
+              userId,
+              tags: { area: "chat_usage", model },
+              extra: { sessionId: id },
+            });
           }
 
           let credits: number | null = null;
@@ -201,6 +208,12 @@ const app = new Hono<AuthenticatedEnv>()
                 sessionId: id,
                 model,
                 error: serializeError(error),
+              });
+              captureException(error, {
+                requestId: c.get("requestId"),
+                userId,
+                tags: { area: "credits_calculation", model },
+                extra: { sessionId: id },
               });
             }
           }
@@ -244,6 +257,12 @@ const app = new Hono<AuthenticatedEnv>()
               userId,
               error: serializeError(error),
             });
+            captureException(error, {
+              requestId: c.get("requestId"),
+              userId,
+              tags: { area: "polar_usage_ingest", model },
+              extra: { sessionId: id, messageId: event.responseMessage.id },
+            });
           }
         },
         onError(error) {
@@ -255,6 +274,12 @@ const app = new Hono<AuthenticatedEnv>()
             sessionId: id,
             model,
             error: serializeError(error),
+          });
+          captureException(error, {
+            requestId: c.get("requestId"),
+            userId,
+            tags: { area: "chat_stream", model },
+            extra: { sessionId: id },
           });
           return "The AI provider failed to respond. Please try again.";
         },
